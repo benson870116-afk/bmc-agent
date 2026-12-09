@@ -1,4 +1,7 @@
 import json
+import re
+import ollama
+import json
 import ollama
 from tools import TOOLS, TOOL_FUNCTIONS
 
@@ -9,7 +12,8 @@ SYSTEM_PROMPT = """你是 NVIDIA GB200 交換器 BMC 的維運助理。
 1. 需要即時狀態（溫度、漏水）時，一定要使用工具查詢，不要自己猜數字。
 2. 一般問候或閒聊不需要使用工具。
 3. 用繁體中文簡潔回答。
-4. 輸出會顯示在終端機，不要使用 Markdown 格式（不要用 ** 或 *）。"""
+4. 輸出會顯示在終端機，不要使用 Markdown 格式（不要用 ** 或 *）。
+5. 工具回傳錯誤時，只能說明「無法取得資料」，並請使用者確認 BMC 伺服器是否運作。不可以推測狀態是否正常，也不要自己編造其他建議。"""
 
 
 def run_tool(name: str, args: dict) -> dict:
@@ -35,7 +39,7 @@ def chat(user_message: str, max_steps: int = 5) -> str:
 
         # 模型沒有要用工具 → 這就是最終回答
         if not message.tool_calls:
-            return message.content
+            return re.sub(r"\*+", "", message.content)
 
         # 模型要用工具 → 幫它執行，把結果放回對話
         for call in message.tool_calls:
