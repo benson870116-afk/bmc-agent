@@ -1,0 +1,16 @@
+# 敏感資料
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# 向量資料庫（可以隨時重建）
+chroma_db/
+
+# 編輯器與系統檔案
+.vscode/
+.DS_Store
+
+# 手冊 PDF（版權屬於 NVIDIA，不要上傳）
+data/*.pdf
