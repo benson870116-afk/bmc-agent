@@ -45,7 +45,7 @@ RAG 的資料準備（只需要做一次）：
 - [x] Tool calling agent
 - [x] RAG（查詢 BMC 手冊）
 - [x] 整合 RAG 與 Tool、重開機人工確認
-- [ ] 評估與改進
+- [x] 評估與改進（32 題評估集、檢索改進、本機 4B vs 遠端 35B）
 - [ ] 韌體更新工具
 
 ## 專案結構
@@ -54,6 +54,7 @@ RAG 的資料準備（只需要做一次）：
 bmc-agent/
 ├── agent/
 │   ├── main.py              Agent 主程式（tool calling 循環、人工確認、引用檢查）
+│   ├── llm.py               呼叫模型：可切換本機 Ollama 或遠端 OpenAI 格式 API
 │   └── tools.py             工具函式、給模型看的工具說明、需要確認的工具清單
 ├── mock_bmc/
 │   └── server.py            假 BMC 伺服器（FastAPI）
@@ -63,10 +64,15 @@ bmc-agent/
 │   ├── retrieve.py          輸入問題，找出最相關的 3 段手冊
 │   ├── ask.py               單獨測試 RAG 問答
 │   └── compare_context.py   實驗用：比較段落加不加上下文的檢索效果
+├── eval/
+│   ├── eval_set.json        評估集（32 題：問題、該用的工具、正確頁碼、答案關鍵字）
+│   └── run_eval.py          自動評估：檢索（Hit@1/3、MRR）與 agent（工具、答案）
 ├── docs/
-│   └── experiments.md       實驗與測試紀錄
+│   ├── experiments.md       實驗與測試紀錄
+│   └── architecture.md      三種情境的執行流程圖
 ├── data/                    手冊與產生的資料（不上傳 GitHub）
-└── test_ollama.py           測試能否呼叫 Ollama
+├── test_ollama.py           測試能否呼叫 Ollama
+└── test_remote.py           測試遠端模型 API 能否連線、是否支援 tool calling
 ```
 
 ## 環境需求
@@ -133,7 +139,53 @@ python agent/main.py
 MOCK_LEAK=leakage3 python -m uvicorn mock_bmc.server:app --reload --port 8000
 ```
 
-只測試 RAG 問答（不經過 agent）：
+### 使用遠端模型（選用）
+
+可以改用 OpenAI 相容格式的遠端 API。在專案根目錄建立 `.env`（已在 `.gitignore`，不會上傳）：
+
+```
+REMOTE_BASE_URL=https://你的 API 網址/v1
+REMOTE_MODEL=模型名稱
+REMOTE_API_KEY=你的 key
+```
+
+先確認能連線、支援 tool calling：
+
+```bash
+python test_remote.py
+```
+
+再用 `LLM_BACKEND=remote` 啟動（不加就是本機）：
+
+```bash
+LLM_BACKEND=remote python agent/main.py
+```
+
+### 評估
+
+mock BMC 要用固定的漏水狀態啟動，結果才能比較：
+
+```bash
+MOCK_LEAK=leakage3 python -m uvicorn mock_bmc.server:app --port 8000
+```
+
+```bash
+python eval/run_eval.py --retrieval
+```
+
+```bash
+python eval/run_eval.py --agent
+```
+
+```bash
+LLM_BACKEND=remote python eval/run_eval.py --agent
+```
+
+結果存在 `eval/results/`（不上傳）。
+
+### 只測試 RAG 問答（不經過 agent）
+
+
 
 ```bash
 python rag/ask.py
@@ -141,16 +193,26 @@ python rag/ask.py
 
 ## 測試結果摘要
 
-詳細紀錄見 [docs/experiments.md](docs/experiments.md)。
+詳細紀錄見 [docs/experiments.md](docs/experiments.md)。評估集 32 題（`eval/eval_set.json`），用 `eval/run_eval.py` 自動評估。
 
-| 項目 | 結果 |
-| --- | --- |
-| 檢索（6 題） | Hit@1 50%、Hit@3 83%、MRR 0.64 |
-| 手冊沒有答案的問題 | 2/2 正確回答「手冊中找不到」 |
-| agent 工具選擇（9 題） | 8 題符合預期；1 題（「現在溫度危險嗎？」）答案正確，但有一次只查了即時溫度、沒查手冊 |
-| 人工確認 | 實際擋下一次模型誤把「重開 BMC」當成重開主系統 |
+**檢索**（25 題有正確頁碼）：Hit@1 88%、Hit@3 92%、MRR 0.89（修正搜尋用文字的截短方式前為 80%、84%、0.82）
 
-已知問題：PDF 表格中的長字詞會被斷開（例如 `L eakDetection`），導致回答中的指令無法直接使用，列為下一階段第一優先處理。
+**agent**（32 題，每題 1 次）：
+
+| 指標 | 本機 Qwen 3.5 4B | 遠端 Qwen 35B-A3B |
+| --- | --- | --- |
+| 工具選擇正確率 | 75% | 97% |
+| 答案關鍵字命中率 | 78% | 91% |
+| 沒查手冊就引用／說找不到（引用檢查警告） | 6 次 | 0 次 |
+| 平均每題秒數 | 約 6 秒 | 約 11 秒 |
+
+主要發現：
+
+- 4B 的錯誤主要是**不查手冊就回答**，35B 的錯誤主要是**檢索沒找到正確段落**；同一個檢索改進讓 35B 的答案命中率從 88% 升到 91%，4B 則沒有變化
+- 引用檢查實際抓到 4B 沒查手冊卻編出 API 和頁碼的情況
+- 人工確認實際擋下一次模型把「重開 BMC」誤用成重開主系統
+
+限制：每題只跑 1 次、答案用關鍵字判斷；遠端模型會把問題和手冊內容送到外部伺服器。
 
 ## 參考資料
 

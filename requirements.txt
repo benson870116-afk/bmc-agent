@@ -1,6 +1,10 @@
 # ===== LLM =====
-# 用 Python 呼叫本機 Ollama 上的 Qwen 模型（agent/main.py 的 ollama.chat）
+# 用 Python 呼叫本機 Ollama 上的 Qwen 模型（agent/llm.py、rag/ask.py）
 ollama
+# 呼叫遠端 OpenAI 相容格式的 API（agent/llm.py，LLM_BACKEND=remote 時使用；test_remote.py）
+openai
+# 讀取 .env 檔，把遠端 API 的網址、模型名稱、key 變成環境變數（agent/llm.py、test_remote.py）
+python-dotenv
 
 # ===== 模擬 BMC 伺服器（mock_bmc/server.py）=====
 # 網頁 API 框架：定義仿照 Redfish 的 API 路徑，例如 /redfish/v1/Chassis/.../Thermal
@@ -9,11 +13,11 @@ fastapi
 uvicorn
 
 # ===== Agent 工具（agent/tools.py）=====
-# 發送 HTTP 請求：工具函式用它向 BMC 伺服器查溫度、漏水狀態（含帳號密碼驗證）
+# 發送 HTTP 請求：工具函式用它向 BMC 伺服器查溫度、漏水狀態、送出重開機（含帳號密碼驗證）
 httpx
 
 # ===== RAG：查詢手冊 =====
-# 讀 PDF 的文字和字體大小，rag/ingest.py 切段時用
+# 讀 PDF 的文字、每個字的座標，rag/ingest.py 切段時用
 pymupdf
 # 載入 BGE-M3 embedding 模型，把文字轉成向量（搜尋用）
 sentence-transformers
