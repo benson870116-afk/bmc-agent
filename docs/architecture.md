@@ -25,7 +25,7 @@
 
 | # | 動作 |
 | --- | --- |
-| 0-1 | `main.py` 從 `tools.py` 匯入 `TOOLS`（給 Qwen 看的工具說明書）、`TOOL_FUNCTIONS`（工具名稱 → 函式對照表）、`REQUIRES_CONFIRMATION`（需要人工確認的工具清單） |
+| 0-1 | `main.py` 從 `tools.py` 匯入 5 樣東西：`TOOLS`（給 Qwen 看的工具說明書）、`TOOL_FUNCTIONS`（工具名稱 → 函式對照表）、`REQUIRES_CONFIRMATION`（需要人工確認的工具清單）、`describe_action`（產生確認畫面的文字）、`warm_up`（預先載入模型） |
 | 0-2 | `tools.py` 被匯入時，同時匯入 `rag/retrieve.py` 的 `search()` |
 | 0-3 | `warm_up()` 預先載入 BGE-M3 模型和 Chroma 資料庫，第一個問題就不用多等幾秒 |
 
