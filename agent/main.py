@@ -6,23 +6,17 @@ main.py：BMC 維運助理的主程式（agent 迴圈）
         → 要用：執行工具，把結果放回對話，再問 Qwen 一次（最多 MAX_STEPS 輪）
         → 不用：Qwen 的回答就是最終答案
 
-執行方式（在專案根目錄，Ollama 和 mock BMC 都要開著）：
-    python agent/main.py
+執行方式（在專案根目錄，mock BMC 要開著）：
+    python agent/main.py                       → 本機 Ollama（要開著 Ollama）
+    LLM_BACKEND=remote python agent/main.py    → 遠端 API（網址、模型、key 放在 .env）
+呼叫模型的細節（兩種格式的差異）都在 llm.py
 """
 
 import json
 import re
 
-import ollama
-
+from llm import MODEL, assistant_message, complete, tool_message
 from tools import REQUIRES_CONFIRMATION, TOOL_FUNCTIONS, TOOLS, describe_action, warm_up
-
-MODEL = "qwen3.5:4b"
-
-# Qwen 一次能讀的文字長度上限（token）。Ollama 預設只有 4096，超過會被「默默」截掉。
-# search_manual 回傳 3 段手冊原文，最長可能 3,600 token，加上規則、問題、其他工具結果會超過，
-# 被截掉的話 Qwen 就讀不到完整手冊內容，所以調高到 8192（跟 rag/ask.py 一樣）
-NUM_CTX = 8192
 
 # 工具結果印在終端機時最多顯示幾個字。手冊段落很長，全部印出來會洗版
 PREVIEW_CHARS = 300
@@ -146,19 +140,9 @@ def chat(user_message: str, max_steps: int = 5, trace: list | None = None) -> st
     searched_pages = set()
 
     for _ in range(max_steps):
-        response = ollama.chat(
-            model=MODEL,
-            messages=messages,
-            tools=TOOLS,
-            think=False,
-            options={
-                # 0：每次選機率最高的字，讓回答盡量穩定（GPU 計算仍可能有微小差異）
-                "temperature": 0,
-                "num_ctx": NUM_CTX,
-            },
-        )
-        message = response.message
-        messages.append(message)
+        # 問模型（本機或遠端由 llm.py 決定），把它的回覆放回對話紀錄
+        message = complete(messages, TOOLS)
+        messages.append(assistant_message(message))
 
         # 模型沒有要用工具 → 這就是最終回答
         if not message.tool_calls:
@@ -168,10 +152,10 @@ def chat(user_message: str, max_steps: int = 5, trace: list | None = None) -> st
 
         # 模型要用工具 → 幫它執行，把結果放回對話
         for call in message.tool_calls:
-            name = call.function.name
-            args = call.function.arguments
+            name = call.name
+            args = call.args
             if trace is not None:
-                trace.append((name, dict(args or {})))
+                trace.append((name, dict(args)))
             print(f"  🔧 呼叫工具：{name}({args})")
             result = run_tool(name, args)
             print(f"  📦 工具結果：{preview(result)}")
@@ -179,17 +163,14 @@ def chat(user_message: str, max_steps: int = 5, trace: list | None = None) -> st
             if name == "search_manual":
                 searched = True
                 searched_pages |= {r["page"] for r in result.get("results", [])}
-            messages.append({
-                "role": "tool",
-                "tool_name": name,
-                # 交給 Qwen 的是完整結果，不是上面截斷的預覽
-                "content": json.dumps(result, ensure_ascii=False),
-            })
+            # 交給模型的是完整結果，不是上面截斷的預覽
+            messages.append(tool_message(call, json.dumps(result, ensure_ascii=False)))
 
     return "（超過最大步數，停止）"
 
 
 if __name__ == "__main__":
+    print(f"使用模型：{MODEL}")
     print("載入手冊搜尋模型...")
     warm_up()
     print("BMC 維運助理（輸入 exit 離開）")
