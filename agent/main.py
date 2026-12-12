@@ -96,33 +96,53 @@ def preview(result: dict) -> str:
     return text
 
 
-def check_citations(reply: str, searched_pages: set) -> str:
+def check_citations(reply: str, searched_pages: set, searched: bool) -> str:
     """
-    檢查回答中的頁碼，是不是都來自這一輪 search_manual 實際查到的段落
+    檢查回答中提到手冊的地方，是不是真的有查過手冊
+
+    兩種情況：
+        1. 沒呼叫 search_manual，卻說「手冊中找不到」
+        2. 回答中的頁碼，不是這一輪 search_manual 實際查到的段落
 
     為什麼需要：測試時 Qwen 沒有呼叫 search_manual，卻回答「根據手冊 p.51」，
     內容其實是從工具說明抄來的。這種回答看起來有出處，使用者容易誤信。
     規則寫了「要先查手冊」，但 Qwen 不一定遵守，所以用程式檢查。
 
+    searched_pages：這一輪 search_manual 實際回傳的頁碼
+    searched：這一輪有沒有呼叫過 search_manual
     回傳：有問題時回傳警告文字，沒問題回傳空字串
     """
+    # 情況 1：沒查手冊，卻說手冊找不到
+    # 測試時 Qwen 只查了漏水感測器，沒呼叫 search_manual，就回答「手冊中找不到具體的故障處理步驟」，
+    # 但手冊 p.84 其實有寫。這種回答沒有頁碼，下面的頁碼檢查抓不到，所以另外檢查
+    if not searched and "手冊" in reply and "找不到" in reply:
+        return "\n\n⚠️ 系統檢查：這次沒有查詢手冊，「手冊中找不到」的說法沒有經過確認，可以再問一次手冊相關的問題。"
+
+    # 情況 2：回答中的頁碼不是這次查到的
     # 找出回答裡所有「p.數字」，例如 (p.58) → 58
     cited = {int(n) for n in re.findall(r"p\.\s*(\d+)", reply)}
     unverified = sorted(cited - searched_pages)
     if not unverified:
         return ""
     pages = "、".join(f"p.{p}" for p in unverified)
-    if not searched_pages:
+    if not searched:
         return f"\n\n⚠️ 系統檢查：這個回答引用了 {pages}，但這次沒有查詢手冊，內容可能不是來自手冊，請自行查證。"
     return f"\n\n⚠️ 系統檢查：{pages} 不在這次查到的手冊段落中，請自行查證。"
 
 
-def chat(user_message: str, max_steps: int = 5) -> str:
+def chat(user_message: str, max_steps: int = 5, trace: list | None = None) -> str:
+    """
+    回答一個問題（agent 迴圈）
+
+    trace：給評估程式用的。傳入一個空 list，這一輪呼叫的每個工具會依序記進去，
+           例如 [("search_manual", {"query": "..."})]。平常使用不用傳
+    """
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
-    # 記錄這一輪 search_manual 實際回傳的頁碼，最後用來檢查回答的引用
+    # 記錄這一輪有沒有查過手冊、查到哪些頁碼，最後用來檢查回答裡關於手冊的說法
+    searched = False
     searched_pages = set()
 
     for _ in range(max_steps):
@@ -144,17 +164,20 @@ def chat(user_message: str, max_steps: int = 5) -> str:
         if not message.tool_calls:
             reply = re.sub(r"\*+", "", message.content)
             # 回答本身不修改，只在後面附上檢查結果，讓使用者自己判斷
-            return reply + check_citations(reply, searched_pages)
+            return reply + check_citations(reply, searched_pages, searched)
 
         # 模型要用工具 → 幫它執行，把結果放回對話
         for call in message.tool_calls:
             name = call.function.name
             args = call.function.arguments
+            if trace is not None:
+                trace.append((name, dict(args or {})))
             print(f"  🔧 呼叫工具：{name}({args})")
             result = run_tool(name, args)
             print(f"  📦 工具結果：{preview(result)}")
             # 記下 search_manual 查到的頁碼（出錯時沒有 results，就不記）
             if name == "search_manual":
+                searched = True
                 searched_pages |= {r["page"] for r in result.get("results", [])}
             messages.append({
                 "role": "tool",

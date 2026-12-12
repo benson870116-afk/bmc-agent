@@ -22,3 +22,6 @@ data/chunks.json
 # 裡面存了手冊原文（text）和向量，原文有 NVIDIA 版權，不能上傳到 GitHub
 # 這個資料夾隨時可以重新產生：執行 python rag/build_index.py 就會重建
 data/chroma/
+
+# 評估結果，由 eval/run_eval.py 產生，每次執行都會新增一個檔案
+eval/results/

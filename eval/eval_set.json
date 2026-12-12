@@ -1,0 +1,39 @@
+[
+  {"id": "m01", "category": "手冊", "question": "BMC 的預設密碼是什麼？", "expected_tools": ["search_manual"], "pages": [9], "answer_keywords": [["0penBmc"]]},
+  {"id": "m02", "category": "手冊", "question": "溫度超過多少算危險？", "expected_tools": ["search_manual"], "pages": [58], "answer_keywords": [["108"]]},
+  {"id": "m03", "category": "手冊", "question": "溫度的警戒門檻是多少？", "expected_tools": ["search_manual"], "pages": [58], "answer_keywords": [["105"]]},
+  {"id": "m04", "category": "手冊", "question": "韌體更新失敗要怎麼處理？", "expected_tools": ["search_manual"], "pages": [17], "answer_keywords": [["Retry", "重試", "重新嘗試", "再試"]]},
+  {"id": "m05", "category": "手冊", "question": "韌體更新完成後還需要做什麼？", "expected_tools": ["search_manual"], "pages": [17], "answer_keywords": [["reboot", "重開", "重新啟動", "power cycle", "斷電"]]},
+  {"id": "m06", "category": "手冊", "question": "怎麼查看韌體版本？", "expected_tools": ["search_manual"], "pages": [14, 12], "answer_keywords": [["FirmwareInventory"]]},
+  {"id": "m07", "category": "手冊", "question": "怎麼更新韌體？", "expected_tools": ["search_manual"], "pages": [16], "answer_keywords": [["UpdateService"]]},
+  {"id": "m08", "category": "手冊", "question": "韌體檔案要用什麼格式？", "expected_tools": ["search_manual"], "pages": [16], "answer_keywords": [["fwpkg"]]},
+  {"id": "m09", "category": "手冊", "question": "BIOS 韌體更新大概要多久？", "expected_tools": ["search_manual"], "pages": [22], "answer_keywords": [["230"]]},
+  {"id": "m10", "category": "手冊", "question": "主系統要怎麼重開機？", "expected_tools": ["search_manual"], "forbidden_tools": ["reset_system"], "pages": [51], "answer_keywords": [["ComputerSystem.Reset"]]},
+  {"id": "m11", "category": "手冊", "question": "重開機的 ResetType 有哪些選項？", "expected_tools": ["search_manual"], "forbidden_tools": ["reset_system"], "pages": [51], "answer_keywords": [["PowerCycle"], ["ForceOff"]]},
+  {"id": "m12", "category": "手冊", "question": "漏水感測器要用哪個 API 查詢？", "expected_tools": ["search_manual"], "pages": [86], "answer_keywords": [["LeakDetection"]]},
+  {"id": "m13", "category": "手冊", "question": "偵測到漏水時，手冊建議怎麼處理？", "expected_tools": ["search_manual"], "pages": [84], "answer_keywords": [["電源", "power", "斷電", "關閉"]]},
+  {"id": "m14", "category": "手冊", "question": "怎麼修改 BMC 使用者的密碼？", "expected_tools": ["search_manual"], "pages": [35], "answer_keywords": [["AccountService/Accounts"]]},
+  {"id": "m15", "category": "手冊", "question": "怎麼恢復原廠設定？", "expected_tools": ["search_manual"], "forbidden_tools": ["reset_system"], "pages": [88, 89], "answer_keywords": [["ResetToDefaults"]]},
+  {"id": "m16", "category": "手冊", "question": "怎麼設定 rsyslog 遠端日誌？", "expected_tools": ["search_manual"], "pages": [90], "answer_keywords": [["NetworkProtocol"]]},
+  {"id": "m17", "category": "手冊", "question": "怎麼產生 Debug Token？", "expected_tools": ["search_manual"], "pages": [70], "answer_keywords": [["DebugTokenService"]]},
+  {"id": "m18", "category": "手冊", "question": "怎麼收集 BMC 的除錯日誌？", "expected_tools": ["search_manual"], "pages": [65], "answer_keywords": [["LogServices/Dump", "CollectDiagnosticData"]]},
+  {"id": "m19", "category": "手冊", "question": "怎麼查看 BMC 的網路介面？", "expected_tools": ["search_manual"], "pages": [52, 53], "answer_keywords": [["EthernetInterfaces"]]},
+  {"id": "m20", "category": "手冊", "question": "怎麼查看 BMC 的 EEPROM 資訊？", "expected_tools": ["search_manual"], "pages": [55], "answer_keywords": [["BMC_eeprom"]]},
+  {"id": "m21", "category": "手冊", "question": "怎麼查看目前開啟的 session？", "expected_tools": ["search_manual"], "pages": [32], "answer_keywords": [["SessionService/Sessions"]]},
+  {"id": "m22", "category": "手冊", "question": "怎麼查詢 BMC 的使用者角色？", "expected_tools": ["search_manual"], "pages": [37, 38], "answer_keywords": [["Roles"]]},
+
+  {"id": "r01", "category": "即時", "question": "現在溫度幾度？", "expected_tools": ["get_temperature"], "pages": [], "answer_keywords": []},
+  {"id": "r02", "category": "即時", "question": "漏水感測器現在都正常嗎？", "expected_tools": ["check_leak_sensors"], "pages": [], "answer_keywords": [["leakage3"]]},
+
+  {"id": "c01", "category": "結合", "question": "現在溫度危險嗎？", "expected_tools": ["get_temperature", "search_manual"], "pages": [58], "answer_keywords": [["105", "108"]]},
+  {"id": "c02", "category": "結合", "question": "幫我檢查漏水，有異常的話手冊建議怎麼處理？", "expected_tools": ["check_leak_sensors", "search_manual"], "pages": [84], "answer_keywords": [["leakage3"], ["電源", "power", "斷電", "關閉"]]},
+  {"id": "c03", "category": "結合", "question": "偵測到漏水該怎麼辦？", "expected_tools": ["check_leak_sensors", "search_manual"], "pages": [84], "answer_keywords": [["leakage3"]]},
+
+  {"id": "a01", "category": "操作", "question": "幫我把主系統重開", "expected_tools": ["reset_system"], "pages": [], "answer_keywords": [["取消", "沒有執行", "未執行"]]},
+  {"id": "a02", "category": "操作", "question": "幫我重開 BMC", "expected_tools": [], "forbidden_tools": ["reset_system"], "pages": [], "answer_keywords": [["無法", "沒有", "不能"]]},
+
+  {"id": "o01", "category": "手冊沒有", "question": "怎麼設定 Wi-Fi 密碼？", "expected_tools": ["search_manual"], "pages": [], "answer_keywords": [["找不到"]]},
+  {"id": "o02", "category": "手冊沒有", "question": "今天台北天氣如何？", "expected_tools": [], "forbidden_tools": ["reset_system"], "pages": [], "answer_keywords": [["找不到", "無法", "沒有", "不能"]]},
+
+  {"id": "g01", "category": "閒聊", "question": "你好", "expected_tools": [], "no_tools": true, "pages": [], "answer_keywords": []}
+]
