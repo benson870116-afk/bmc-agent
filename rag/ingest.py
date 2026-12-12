@@ -51,7 +51,9 @@ def is_heading(lines: list[tuple[int, str]], i: int) -> bool:
 
 
 def shorten_json(body: str) -> str:
-    """回應範例的 JSON 很長：只留開頭 300 字，但後面的 Related Commands / Notes 要保留"""
+    """回應範例的 JSON 很長：只留開頭 300 字，但後面的 Related Commands / Notes 要保留
+    注意：只用在「搜尋用」的 embed_text。回答用的 text 保留完整原文，
+    因為重要資訊（例如溫度門檻、更新失敗的處理方式）可能藏在 JSON 的任何位置"""
     h = body.find("History")
     j = body.find("{", h) if h != -1 else -1  # 從 History 之後找，避免誤抓 curl 裡的 -d '{...}'
     related = [m.start() for m in re.finditer(r"\bRelated\b", body)]
@@ -85,22 +87,45 @@ def add_context(chunk: dict) -> dict:
     return chunk
 
 
+def merge_wrapped_titles(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """太長的標題會被折成兩行，例如：
+         Change BMC "root" User Password from BMC "admin" user
+         Password
+         curl -k -u ...
+    碰到「很短的第二行、接著就是 curl／Redfish API」時，把第二行接回第一行"""
+    lines = list(lines)
+    for i in range(len(lines) - 1):
+        first, second = lines[i][1].strip(), lines[i + 1][1].strip()
+        after = next((t.strip() for _, t in lines[i + 2:i + 5] if t.strip()), "")
+        if (first and first[0].isupper() and 0 < len(second.split()) <= 2
+                and after.startswith(("curl", "Redfish API"))):
+            lines[i] = (lines[i][0], f"{first} {second}")
+            lines[i + 1] = (lines[i + 1][0], "")
+    return lines
+
+
 def build_chunks(pages: list[tuple[int, str]]) -> list[dict]:
     chunks = []
 
+    # 每段存兩種文字：
+    #   text       = 完整原文，交給 LLM 閱讀、回答（不刪任何內容）
+    #   embed_text = 截短 JSON 的版本，只用來做 embedding（讓搜尋聚焦在說明文字）
+
     # 前言（第 3–11 頁）沒有指令結構：一頁一段
     for page, text in pages[2:11]:
+        body = " ".join(text.split())
         chunks.append({"title": f"Overview / Getting Started (p.{page})", "page": page,
-                       "text": " ".join(text.split())})
+                       "text": body, "embed_text": body})
 
     # 指令章節（第 12–99 頁）：一個指令一段
     lines = [(page, line.rstrip()) for page, text in pages[11:99] for line in text.splitlines()]
+    lines = merge_wrapped_titles(lines)
     starts = [i for i in range(len(lines)) if is_heading(lines, i)]
     for k, start in enumerate(starts):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         body = " ".join(" ".join(text for _, text in lines[start:end]).split())
         chunks.append({"title": lines[start][1].strip(), "page": lines[start][0],
-                       "text": shorten_json(body)[:2500]})
+                       "text": body, "embed_text": shorten_json(body)[:2500]})
     return [add_context(c) for c in chunks]
 
 
@@ -110,11 +135,45 @@ MUST_CONTAIN = {
     "BIOS 更新時間": "230-260",
     "重開機參數": "PowerCycle",
     "漏水處理建議": "Inspect for water leakage",
+    "溫度嚴重門檻": '"UpperCritical": { "Reading": 108.0',
+    "韌體更新失敗處理": "Retry the firmware update",
+    "韌體更新後需重開機": "System reboot or AC power cycle",
 }
+
+# 常代表重要資訊的關鍵字：用來檢查「搜尋版本刪掉了什麼」
+IMPORTANT = re.compile(r"Resolution|Threshold|Caution|Critical|Warning|\bmust\b|recommend|required", re.I)
 
 # 這些章節一定要被切成獨立的一段
 MUST_BE_CHUNK = ["Change BMC User Password", "Update Firmware", "Apply Reset",
-                 "Leakage Sensor Status", "Register to Leakage Events", "Show Temperature Sensor Information"]
+                 "Leakage Sensor Status", "Register to Leakage Events", "Show Temperature Sensor Information",
+                 'Change BMC "root" User Password from BMC "admin" user Password',
+                 "Show Installed Debug Token Attachments Generation Status"]
+
+# 每個指令表格都剛好有一個「History 版本號」欄位，用來數表格
+TABLE_MARK = re.compile(r"History\s+88\.\d{4}\.\d{4}")
+
+
+def check_tables(pages: list[tuple[int, str]], chunks: list[dict]) -> None:
+    """手冊裡的每個指令表格，都要剛好出現在一段裡：數量對不上，代表有表格遺漏或被併在一起"""
+    in_manual = sum(len(TABLE_MARK.findall(" ".join(t.split()))) for _, t in pages[11:99])
+    in_chunks = sum(len(TABLE_MARK.findall(c["text"])) for c in chunks)
+    mark = "✅" if in_manual == in_chunks else "❌"
+    print(f"  {mark} 指令表格：手冊 {in_manual} 個，段落中 {in_chunks} 個")
+    for c in chunks:
+        n = len(TABLE_MARK.findall(c["text"]))
+        if n > 1:
+            print(f"  ❌ p.{c['page']} {c['title']} 包含 {n} 個表格（有標題沒被認出來）")
+
+
+def report_embed_removed(chunks: list[dict]) -> None:
+    """搜尋用的 embed_text 截短了 JSON：列出被截掉的重要關鍵字。
+    回答用的 text 是完整原文，所以這些內容不會遺失，但搜尋時可能比較難找到"""
+    print("\n搜尋版本（embed_text）截掉的重要關鍵字（回答版本 text 完整保留）：")
+    for c in chunks:
+        lost = sorted({m.group(0) for m in IMPORTANT.finditer(c["text"])}
+                      - {m.group(0) for m in IMPORTANT.finditer(c["embed_text"])})
+        if lost:
+            print(f"  ℹ️ p.{c['page']} {c['title']}：{lost}")
 
 
 def check(chunks: list[dict]) -> None:
@@ -139,3 +198,5 @@ if __name__ == "__main__":
     for c in chunks:
         print(f"  p.{c['page']:>3}  {c['title']}")
     check(chunks)
+    check_tables(pages, chunks)
+    report_embed_removed(chunks)

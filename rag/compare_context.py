@@ -44,8 +44,8 @@ if __name__ == "__main__":
     model = SentenceTransformer(MODEL_NAME)
     encode = lambda texts: model.encode(texts, normalize_embeddings=True)
 
-    plain = encode([c["text"] for c in CHUNKS])                              # 改動前
-    with_ctx = encode([c["context"] + "\n" + c["text"] for c in CHUNKS])     # 改動後
+    plain = encode([c["embed_text"] for c in CHUNKS])                              # 改動前
+    with_ctx = encode([c["context"] + "\n" + c["embed_text"] for c in CHUNKS])     # 改動後
     q_vecs = encode([q for q, _ in QUESTIONS])
 
     print(f"\n{'問題':<26}{'改動前排名':>8}{'改動後排名':>8}")
