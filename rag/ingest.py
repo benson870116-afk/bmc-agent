@@ -226,16 +226,53 @@ def is_heading(lines: list[tuple[int, str]], i: int) -> bool:
     return False
 
 
+# JSON 裡要保留給搜尋用的欄位：
+#   Message / Resolution：發生什麼事、要怎麼處理（例如 p.17 的「Retry the firmware update」）
+#   溫度門檻：例如 p.58 的 UpperCritical 108.0
+KEY_FIELDS = re.compile(r'"(Message|Resolution)":\s*"([^"]{4,})"')
+THRESHOLDS = re.compile(r'"((?:Upper|Lower)(?:Caution|Critical|Fatal))":\s*\{\s*"Reading":\s*([-\d.]+)')
+JSON_KEEP = 300        # JSON 開頭保留的字數
+KEY_FIELDS_MAX = 800   # 抽出來的重要欄位最多保留的字數，避免一段變太長
+
+
+def key_fields(json_text: str) -> str:
+    """從 JSON 抽出重要欄位的內容（去掉重複和沒意義的 None.），組成一段文字"""
+    seen, parts = set(), []
+    for name, value in KEY_FIELDS.findall(json_text):
+        if value.strip(". ").lower() == "none" or value in seen:
+            continue
+        seen.add(value)
+        parts.append(f"{name}: {value}")
+    parts += [f"{name} {reading}" for name, reading in THRESHOLDS.findall(json_text)]
+    return " ".join(parts)[:KEY_FIELDS_MAX]
+
+
 def shorten_json(body: str) -> str:
-    """回應範例的 JSON 很長：只留開頭 300 字，但後面的 Related Commands / Notes 要保留
-    注意：只用在「搜尋用」的 embed_text。回答用的 text 保留完整原文，
-    因為重要資訊（例如溫度門檻、更新失敗的處理方式）可能藏在 JSON 的任何位置"""
+    """
+    回應範例的 JSON 很長：截短後給搜尋用（embed_text）
+
+    保留：JSON 之前的說明、JSON 開頭 300 字、JSON 裡的重要欄位、JSON 之後的 Related Commands / Notes
+    刪掉：JSON 其他部分（大多是括號、欄位名、ID，會稀釋這段真正的主題）
+
+    注意：只用在「搜尋用」的 embed_text。回答用的 text 保留完整原文
+
+    修正紀錄（第 4 階段）：
+        1. JSON 不到 300 字時原本也會截，截點超過 JSON 結尾，Related Commands 之後的內容
+           被重複接了一次（p.16）。現在 JSON 夠短就不截
+        2. 原本只留 JSON 開頭，重要訊息在後半段就被刪掉，p.17「韌體更新失敗怎麼處理」
+           因此搜尋不到。現在把 Message、Resolution、溫度門檻抽出來保留
+    """
     h = body.find("History")
     j = body.find("{", h) if h != -1 else -1  # 從 History 之後找，避免誤抓 curl 裡的 -d '{...}'
     related = [m.start() for m in re.finditer(r"\bRelated\b", body)]
-    if j != -1 and related and related[-1] > j:
-        return body[:j + 300] + " ...(JSON 省略)... " + body[related[-1]:]
-    return body
+    if j == -1 or not related or related[-1] <= j:
+        return body
+    json_part = body[j:related[-1]]
+    if len(json_part) <= JSON_KEEP:
+        return body                               # JSON 夠短，不用截
+    kept = key_fields(json_part[JSON_KEEP:])      # 開頭 300 字已經保留，從後面抽
+    middle = f" ...(JSON 省略，重要欄位：{kept})... " if kept else " ...(JSON 省略)... "
+    return body[:j + JSON_KEEP] + middle + body[related[-1]:]
 
 
 # ---------- 3. 上下文（簡化版 Contextual Retrieval）----------
