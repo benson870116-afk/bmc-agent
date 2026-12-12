@@ -17,3 +17,8 @@ data/*.pdf
 
 # 從手冊產生的段落（含手冊原文，同樣不上傳；可用 rag/ingest.py 重新產生）
 data/chunks.json
+
+# Chroma 向量資料庫資料夾，由 rag/build_index.py 產生
+# 裡面存了手冊原文（text）和向量，原文有 NVIDIA 版權，不能上傳到 GitHub
+# 這個資料夾隨時可以重新產生：執行 python rag/build_index.py 就會重建
+data/chroma/
