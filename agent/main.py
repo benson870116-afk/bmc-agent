@@ -6,23 +6,17 @@ main.py：BMC 維運助理的主程式（agent 迴圈）
         → 要用：執行工具，把結果放回對話，再問 Qwen 一次（最多 MAX_STEPS 輪）
         → 不用：Qwen 的回答就是最終答案
 
-執行方式（在專案根目錄，Ollama 和 mock BMC 都要開著）：
-    python agent/main.py
+執行方式（在專案根目錄，mock BMC 要開著）：
+    python agent/main.py                       → 本機 Ollama（要開著 Ollama）
+    LLM_BACKEND=remote python agent/main.py    → 遠端 API（網址、模型、key 放在 .env）
+呼叫模型的細節（兩種格式的差異）都在 llm.py
 """
 
 import json
 import re
 
-import ollama
-
+from llm import MODEL, assistant_message, complete, tool_message
 from tools import REQUIRES_CONFIRMATION, TOOL_FUNCTIONS, TOOLS, describe_action, warm_up
-
-MODEL = "qwen3.5:4b"
-
-# Qwen 一次能讀的文字長度上限（token）。Ollama 預設只有 4096，超過會被「默默」截掉。
-# search_manual 回傳 3 段手冊原文，最長可能 3,600 token，加上規則、問題、其他工具結果會超過，
-# 被截掉的話 Qwen 就讀不到完整手冊內容，所以調高到 8192（跟 rag/ask.py 一樣）
-NUM_CTX = 8192
 
 # 工具結果印在終端機時最多顯示幾個字。手冊段落很長，全部印出來會洗版
 PREVIEW_CHARS = 300
@@ -96,77 +90,87 @@ def preview(result: dict) -> str:
     return text
 
 
-def check_citations(reply: str, searched_pages: set) -> str:
+def check_citations(reply: str, searched_pages: set, searched: bool) -> str:
     """
-    檢查回答中的頁碼，是不是都來自這一輪 search_manual 實際查到的段落
+    檢查回答中提到手冊的地方，是不是真的有查過手冊
+
+    兩種情況：
+        1. 沒呼叫 search_manual，卻說「手冊中找不到」
+        2. 回答中的頁碼，不是這一輪 search_manual 實際查到的段落
 
     為什麼需要：測試時 Qwen 沒有呼叫 search_manual，卻回答「根據手冊 p.51」，
     內容其實是從工具說明抄來的。這種回答看起來有出處，使用者容易誤信。
     規則寫了「要先查手冊」，但 Qwen 不一定遵守，所以用程式檢查。
 
+    searched_pages：這一輪 search_manual 實際回傳的頁碼
+    searched：這一輪有沒有呼叫過 search_manual
     回傳：有問題時回傳警告文字，沒問題回傳空字串
     """
+    # 情況 1：沒查手冊，卻說手冊找不到
+    # 測試時 Qwen 只查了漏水感測器，沒呼叫 search_manual，就回答「手冊中找不到具體的故障處理步驟」，
+    # 但手冊 p.84 其實有寫。這種回答沒有頁碼，下面的頁碼檢查抓不到，所以另外檢查
+    if not searched and "手冊" in reply and "找不到" in reply:
+        return "\n\n⚠️ 系統檢查：這次沒有查詢手冊，「手冊中找不到」的說法沒有經過確認，可以再問一次手冊相關的問題。"
+
+    # 情況 2：回答中的頁碼不是這次查到的
     # 找出回答裡所有「p.數字」，例如 (p.58) → 58
     cited = {int(n) for n in re.findall(r"p\.\s*(\d+)", reply)}
     unverified = sorted(cited - searched_pages)
     if not unverified:
         return ""
     pages = "、".join(f"p.{p}" for p in unverified)
-    if not searched_pages:
+    if not searched:
         return f"\n\n⚠️ 系統檢查：這個回答引用了 {pages}，但這次沒有查詢手冊，內容可能不是來自手冊，請自行查證。"
     return f"\n\n⚠️ 系統檢查：{pages} 不在這次查到的手冊段落中，請自行查證。"
 
 
-def chat(user_message: str, max_steps: int = 5) -> str:
+def chat(user_message: str, max_steps: int = 5, trace: list | None = None) -> str:
+    """
+    回答一個問題（agent 迴圈）
+
+    trace：給評估程式用的。傳入一個空 list，這一輪呼叫的每個工具會依序記進去，
+           例如 [("search_manual", {"query": "..."})]。平常使用不用傳
+    """
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
-    # 記錄這一輪 search_manual 實際回傳的頁碼，最後用來檢查回答的引用
+    # 記錄這一輪有沒有查過手冊、查到哪些頁碼，最後用來檢查回答裡關於手冊的說法
+    searched = False
     searched_pages = set()
 
     for _ in range(max_steps):
-        response = ollama.chat(
-            model=MODEL,
-            messages=messages,
-            tools=TOOLS,
-            think=False,
-            options={
-                # 0：每次選機率最高的字，讓回答盡量穩定（GPU 計算仍可能有微小差異）
-                "temperature": 0,
-                "num_ctx": NUM_CTX,
-            },
-        )
-        message = response.message
-        messages.append(message)
+        # 問模型（本機或遠端由 llm.py 決定），把它的回覆放回對話紀錄
+        message = complete(messages, TOOLS)
+        messages.append(assistant_message(message))
 
         # 模型沒有要用工具 → 這就是最終回答
         if not message.tool_calls:
             reply = re.sub(r"\*+", "", message.content)
             # 回答本身不修改，只在後面附上檢查結果，讓使用者自己判斷
-            return reply + check_citations(reply, searched_pages)
+            return reply + check_citations(reply, searched_pages, searched)
 
         # 模型要用工具 → 幫它執行，把結果放回對話
         for call in message.tool_calls:
-            name = call.function.name
-            args = call.function.arguments
+            name = call.name
+            args = call.args
+            if trace is not None:
+                trace.append((name, dict(args)))
             print(f"  🔧 呼叫工具：{name}({args})")
             result = run_tool(name, args)
             print(f"  📦 工具結果：{preview(result)}")
             # 記下 search_manual 查到的頁碼（出錯時沒有 results，就不記）
             if name == "search_manual":
+                searched = True
                 searched_pages |= {r["page"] for r in result.get("results", [])}
-            messages.append({
-                "role": "tool",
-                "tool_name": name,
-                # 交給 Qwen 的是完整結果，不是上面截斷的預覽
-                "content": json.dumps(result, ensure_ascii=False),
-            })
+            # 交給模型的是完整結果，不是上面截斷的預覽
+            messages.append(tool_message(call, json.dumps(result, ensure_ascii=False)))
 
     return "（超過最大步數，停止）"
 
 
 if __name__ == "__main__":
+    print(f"使用模型：{MODEL}")
     print("載入手冊搜尋模型...")
     warm_up()
     print("BMC 維運助理（輸入 exit 離開）")
