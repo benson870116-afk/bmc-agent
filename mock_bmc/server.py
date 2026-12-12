@@ -1,6 +1,8 @@
 import os
 import random
-from fastapi import FastAPI, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 app = FastAPI(title="Mock NVIDIA Switch BMC")
@@ -64,3 +66,30 @@ def get_leak_detector(sensor_id: str, user: str = Depends(check_auth)):
         "Name": "Leak Detector",
         "Status": {"Health": state, "State": "Enabled"},
     }
+
+# 手冊 p.51：Apply Reset
+# 重新啟動「主系統」（COMe CPU 與 ASICs），不是重新啟動 BMC 本身
+# curl -X POST .../Systems/System_0/Actions/ComputerSystem.Reset -d '{"ResetType": "<reset_type>"}'
+RESET_TYPES = {"ForceRestart", "PowerCycle", "ForceOn", "ForceOff"}
+
+# 記錄收到的重開機請求，方便測試時確認「到底有沒有真的送出」
+RESET_LOG = []
+
+
+@app.post("/redfish/v1/Systems/System_0/Actions/ComputerSystem.Reset")
+def reset_system(payload: dict = Body(...), user: str = Depends(check_auth)):
+    reset_type = payload.get("ResetType")
+    # 不認得的 ResetType 回傳 400（請求格式錯誤），跟真的 BMC 一樣拒絕執行
+    if reset_type not in RESET_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid ResetType: {reset_type}. Allowed: {sorted(RESET_TYPES)}",
+        )
+
+    # 這是模擬伺服器，不會真的重開任何東西，只記錄下來並印在終端機
+    entry = {"time": datetime.now().isoformat(timespec="seconds"), "user": user, "ResetType": reset_type}
+    RESET_LOG.append(entry)
+    print(f"⚡ [mock BMC] 收到重開機請求：{entry}")
+
+    # 簡化的回應：真正的 BMC 可能回傳不同格式，這裡只回傳是否受理
+    return {"ResetType": reset_type, "Result": "Accepted"}

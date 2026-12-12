@@ -34,7 +34,10 @@ from sentence_transformers import SentenceTransformer
 # ===== 設定（要跟 build_index.py 一致）=====
 
 # Chroma 資料庫資料夾，由 build_index.py 產生
-DB_PATH = Path("data/chroma")
+# 用「這個檔案的位置」算出路徑（rag/ 的上一層就是專案根目錄），
+# 不管從哪個資料夾執行、或被 agent/tools.py 匯入，都找得到資料庫。
+# 如果寫成 Path("data/chroma")，只有在專案根目錄執行時才找得到
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "chroma"
 
 # collection 名稱，要跟 build_index.py 建立時用的一樣
 COLLECTION_NAME = "bmc_manual"
