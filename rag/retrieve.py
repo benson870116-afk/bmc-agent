@@ -15,8 +15,18 @@ retrieve.py：輸入問題，從 Chroma 找出手冊中最相關的段落
          python rag/retrieve.py "溫度超過多少算危險？"   → 搜尋你輸入的問題
 """
 
+import os
 import sys
 from pathlib import Path
+
+# 不要每次載入模型都連到 Hugging Face 確認有沒有新版本，直接用電腦裡已下載的模型
+# 好處：省 1～2 秒，也不會出現 HF_TOKEN 警告，沒有網路也能用
+# 注意：這行一定要放在 import sentence_transformers 之前，
+#       因為 Hugging Face 的套件在被 import 的那一刻就會讀取這個設定
+# 前提：模型已經下載過（執行過 build_index.py）。如果是新電腦還沒下載，
+#       要先執行 build_index.py，它沒有這個設定，會正常下載模型
+# setdefault：如果你在終端機已經自己設定過這個值，就以你的設定為準
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import chromadb
 from sentence_transformers import SentenceTransformer
