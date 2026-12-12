@@ -2,3 +2,5 @@ ollama
 fastapi
 uvicorn
 httpx
+pymupdf
+sentence-transformers

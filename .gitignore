@@ -14,3 +14,6 @@ chroma_db/
 
 # 手冊 PDF（版權屬於 NVIDIA，不要上傳）
 data/*.pdf
+
+# 從手冊產生的段落（含手冊原文，同樣不上傳；可用 rag/ingest.py 重新產生）
+data/chunks.json
