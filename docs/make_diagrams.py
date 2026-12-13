@@ -6,7 +6,7 @@ make_diagrams.py：產生 docs/architecture.md 用的流程圖（docs/images/*.s
 
 每張圖由三種元素組成：
     box()    方塊（角色），kind 決定顏色：user、code、model、ext、warn
-    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，scenario1～3 是三個情境的執行順序圖
+    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，model() 是 ② 模型的放大圖，scenario1～3 是三個情境的執行順序圖
     arrow()  箭頭，給一串座標點，會依序連起來
     badge()  編號圓圈，標在箭頭旁邊
 底部的步驟清單由 steps_block() 產生。改流程時，改對應的 scenario 函式即可
@@ -301,6 +301,53 @@ def runtime():
     return svg(W, end + 80, "執行流程：一個問題從輸入到回答", b)
 
 
+# ---------- ② 模型放大：llm.py 統一介面，切換本機與遠端 ----------
+def model():
+    """
+    把整體架構圖的「② 模型」放大：main.py 只呼叫 llm.py，
+    llm.py 依照環境變數 LLM_BACKEND 走本機 Ollama 或遠端 OpenAI 相容 API
+    """
+    W = 1400
+    PURPLE = "#8a80e8"
+    b = ""
+    # main.py 屬於 ① Agent 核心，畫在框外面
+    b += box(530, 90, 340, 90, "code", "main.py", "① Agent 核心")
+    b += group(120, 230, 1160, 480, "② 模型", PURPLE)
+    b += box(450, 290, 500, 100, "code", "llm.py（統一介面）", "complete()、assistant_message()、tool_message()")
+    b += arrow([(660, 180), (660, 288)]); b += note(648, 210, "對話 + TOOLS", anchor="end", size=14)
+    b += arrow([(740, 290), (740, 182)]); b += note(752, 210, "Reply（回答 + 工具請求）", size=14)
+
+    # 兩條路：本機（預設）和遠端
+    b += box(180, 460, 440, 100, "code", "本機：ollama.chat()", "temperature 0、num_ctx 8192、關閉思考")
+    b += box(780, 460, 440, 100, "code", "遠端：OpenAI 相容 API", "temperature 0；網址、模型、key 從 .env 讀")
+    b += arrow([(600, 390), (600, 425), (400, 425), (400, 458)])
+    b += note(588, 416, "LLM_BACKEND 沒設定（預設）", anchor="end", size=14)
+    b += arrow([(800, 390), (800, 425), (1000, 425), (1000, 458)])
+    b += note(810, 416, "LLM_BACKEND=remote", size=14)
+
+    b += box(180, 590, 440, 90, "model", "Qwen 3.5 4B", "在 MacBook 上跑（localhost:11434）")
+    b += box(780, 590, 440, 90, "model", "Qwen 35B-A3B", "在遠端伺服器上跑（HTTPS）")
+    b += arrow([(400, 560), (400, 588)])
+    b += arrow([(1000, 560), (1000, 588)])
+
+    b += note(40, 760, "設計重點", "#e8e8ee", 18)
+    b += note(40, 792, "・main.py 只呼叫 llm.py 的 3 個函式，不用管背後是哪個模型（轉接器模式）；換模型只要改環境變數，不用改 main.py", "#c8c8d0", 15)
+    b += note(40, 820, "・兩邊的回覆都轉成同一個 Reply：content（回答文字）+ tool_calls（要呼叫的工具）", "#c8c8d0", 15)
+    b += note(40, 848, "・格式差異都在 llm.py 處理：工具結果用 tool_name 還是 tool_call_id 對應、參數是 dict 還是 JSON 字串", "#c8c8d0", 15)
+    b += note(40, 876, "・本機刻意用 ollama.chat：Ollama 的 OpenAI 相容網址不能設定 num_ctx，會回到 4096，手冊段落會被默默截掉", "#c8c8d0", 15)
+
+    items = [("code", "你寫的程式"), ("model", "模型")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="906" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, 920, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, 950, "箭頭＝呼叫方向", "#80808a", 14, "middle")
+    return svg(W, 980, "② 模型放大：llm.py 讓同一個 agent 切換本機與遠端模型", b)
+
+
 # ---------- ④ RAG 放大：離線建資料庫、線上搜尋 ----------
 def rag():
     """
@@ -502,6 +549,6 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag)]:
+for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model)]:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
