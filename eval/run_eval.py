@@ -11,6 +11,8 @@ run_eval.py：用評估集（eval/eval_set.json）自動評估 RAG 檢索和 age
 
 執行方式（在專案根目錄）：
     python eval/run_eval.py --retrieval
+    python eval/run_eval.py --retrieval --depth 20  ← 多算 Hit@5、10、20，看沒找到的題目排第幾名
+    python eval/run_eval.py --retrieval --verbose   ← 印出每一題的結果（預設只印需要注意的題目）
     python eval/run_eval.py --agent               ← 要先開 Ollama 和 mock BMC
     python eval/run_eval.py --agent --runs 3      ← 每題跑 3 次，看結果穩不穩定
 
@@ -27,6 +29,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -41,6 +44,33 @@ RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
 WARNING_MARK = "⚠️ 系統檢查"     # main.py 引用檢查的警告開頭
 
 
+# ===== 終端機排版用：讓中英文混合的表格對齊 =====
+# 終端機裡，中文字和全形符號佔 2 格寬，英文和數字佔 1 格。
+# Python 的 f"{text:<22}" 是用「字數」補空白，不管寬度，所以中文一多，後面的欄位就會歪掉。
+# 下面兩個函式改用「實際顯示寬度」來計算
+
+def width(text: str) -> int:
+    """算出文字在終端機佔幾格：全形（W、F）算 2 格，其他算 1 格"""
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def pad(text: str, w: int) -> str:
+    """在文字後面補空白，補到剛好佔 w 格寬（太長就不補）"""
+    return text + " " * max(w - width(text), 0)
+
+
+def cut(text: str, w: int) -> str:
+    """文字太長時截斷，讓它最多佔 w 格寬，截掉的部分用 … 表示"""
+    if width(text) <= w:
+        return text
+    out = ""
+    for ch in text:
+        if width(out + ch) > w - 1:      # 留 1 格給 …
+            break
+        out += ch
+    return out + "…"
+
+
 def load_eval_set() -> list[dict]:
     with open(EVAL_SET, encoding="utf-8") as f:
         return json.load(f)
@@ -48,41 +78,126 @@ def load_eval_set() -> list[dict]:
 
 # ===== 檢索評估 =====
 
-def eval_retrieval(items: list[dict]) -> dict:
+# agent 實際拿到的段數（tools.py 的 search_manual 回傳 3 段）。
+# Hit@3、MRR 都以這個數字為準，所以加了 --depth 之後，這兩個數字還是跟之前一樣，可以直接比較
+AGENT_K = 3
+
+# --depth 大於 3 時，要額外算哪些 k 的 Hit@k（畫 Hit@k 曲線用）
+CURVE_KS = [1, 3, 5, 10, 20]
+
+
+def eval_retrieval(items: list[dict], depth: int = AGENT_K, verbose: bool = False) -> dict:
     """
-    只評估「有正確頁碼」的題目：搜尋前 3 段，看正確頁碼排第幾
+    只評估「有正確頁碼」的題目：搜尋前 depth 段，看正確頁碼排第幾
 
     Hit@1：第 1 名就是正確頁碼的比例
     Hit@3：前 3 名裡有正確頁碼的比例（agent 實際拿到的就是這 3 段）
-    MRR  ：正確頁碼排第 1 得 1 分、第 2 得 1/2、第 3 得 1/3、沒找到得 0，取平均
+    MRR  ：正確頁碼排第 1 得 1 分、第 2 得 1/2、第 3 得 1/3、沒進前 3 得 0，取平均
+           （只算前 3 名，因為 agent 看不到第 4 名以後的段落）
     有些題目有多個可接受的頁碼（例如 p.14 和 p.12 都能查韌體版本），排最前面的那個算數
+
+    depth（--depth）：預設 3，跟原本一樣。設成 20 時會多抓到前 20 段，用來：
+        1. 算 Hit@5、Hit@10、Hit@20，看「多給 agent 幾段」能多找到幾題
+        2. 看前 3 名沒找到的題目，正確頁碼其實排第幾名
+           → 在前 depth 名內：加 reranker 有機會把它排上來
+           → 連前 depth 名都沒有：reranker 救不了，要改切段或 embedding
+
+    verbose（--verbose）：額外印出每一題的結果，用來交叉比對、找規律
+        沒加時只印「需要注意的題目」；不管有沒有加，全部題目的細節都會存進結果檔
     """
     from rag.retrieve import search
+
+    # 至少要抓 3 段，Hit@3 和 MRR 才算得出來
+    depth = max(depth, AGENT_K)
 
     rows = []
     for q in items:
         if not q["pages"]:
             continue
-        hits = search(q["question"], k=3)
-        got = [h["page"] for h in hits]
-        rank = next((i + 1 for i, p in enumerate(got) if p in q["pages"]), None)
-        rows.append({"id": q["id"], "question": q["question"], "expected": q["pages"],
-                     "got": got, "rank": rank})
+        hits = search(q["question"], k=depth)
+        # rank：正確頁碼在前 depth 名裡排第幾（從 1 開始算），沒找到就是 None
+        rank = next((i + 1 for i, h in enumerate(hits) if h["page"] in q["pages"]), None)
+        rows.append({
+            "id": q["id"], "question": q["question"], "expected": q["pages"],
+            # 正確段落的標題：有找到才知道（錯誤分析時用來對照 agent 拿到的段落）
+            "expected_title": hits[rank - 1]["title"] if rank else None,
+            "rank": rank,
+            # agent 實際拿到的前 3 段：頁碼 + 標題。只有頁碼看不出 agent 拿到的是什麼內容
+            "got": [{"page": h["page"], "title": h["title"]} for h in hits[:AGENT_K]],
+        })
 
     n = len(rows)
+    # in_top(r, k)：這題的正確頁碼有沒有出現在前 k 名
+    in_top = lambda r, k: r["rank"] is not None and r["rank"] <= k
     summary = {
         "題數": n,
-        "Hit@1": sum(r["rank"] == 1 for r in rows) / n,
-        "Hit@3": sum(r["rank"] is not None for r in rows) / n,
-        "MRR": sum(1 / r["rank"] for r in rows if r["rank"]) / n,
+        "Hit@1": sum(in_top(r, 1) for r in rows) / n,
+        "Hit@3": sum(in_top(r, AGENT_K) for r in rows) / n,
+        # 只有排在前 3 名的才得分，跟加 --depth 之前的算法一樣
+        "MRR": sum(1 / r["rank"] for r in rows if in_top(r, AGENT_K)) / n,
     }
+    # 有加 --depth 才算 Hit@k 曲線；k 不能超過實際抓的段數，不然結果沒有意義
+    curve_ks = [k for k in CURVE_KS if k <= depth] if depth > AGENT_K else []
+    if curve_ks:
+        summary["Hit@k 曲線"] = {f"Hit@{k}": sum(in_top(r, k) for r in rows) / n for k in curve_ks}
 
-    print(f"\n{'=' * 70}\n檢索評估（{n} 題）\n{'=' * 70}")
-    for r in rows:
-        mark = "✅" if r["rank"] == 1 else ("🟡" if r["rank"] else "❌")
-        rank = f"第 {r['rank']} 名" if r["rank"] else "沒進前 3"
-        print(f"  {mark} {r['id']} {r['question'][:22]:<22} 正確 p.{r['expected']}  {rank:<6} 實際 {r['got']}")
-    print(f"\n  Hit@1 {summary['Hit@1']:.0%}　Hit@3 {summary['Hit@3']:.0%}　MRR {summary['MRR']:.2f}")
+    # rank_text(r)：把名次寫成文字，沒找到時說清楚是在前幾名裡沒找到
+    rank_text = lambda r: f"排第 {r['rank']} 名" if r["rank"] else f"前 {depth} 名都沒有"
+
+    def show_question(r, with_verdict):
+        """印出一題的細節：正確答案、agent 拿到的 3 段，需要時加上判斷"""
+        title = f" {r['expected_title']}" if r["expected_title"] else ""
+        # 可接受的頁碼可能不只一個，例如 [14, 12] 印成「p.14 或 p.12」
+        pages = " 或 ".join(f"p.{p}" for p in r["expected"])
+        print(f"\n  {r['id']} {r['question']}")
+        print(f"      正確答案：{pages}{title}　→ {rank_text(r)}")
+        print("      agent 拿到：")
+        for i, g in enumerate(r["got"], start=1):
+            # 拿到的那段就是正確答案時，標出來，比較容易對照
+            mark = "　← 正確答案" if g["page"] in r["expected"] else ""
+            print(f"        {i}. p.{g['page']:<3} {g['title']}{mark}")
+        if with_verdict:
+            if depth <= AGENT_K:
+                # 只搜前 3 段時，不知道正確答案是排第 4 名還是根本找不到，所以沒辦法判斷
+                print("      判斷：加 --depth 20 才知道正確答案實際排第幾名、reranker 救不救得了")
+            elif r["rank"] is None:
+                print(f"      判斷：連前 {depth} 名都沒有，reranker 救不了，要改切段或 embedding")
+            else:
+                print(f"      判斷：在前 {depth} 名內，reranker 有機會排上來")
+
+    print(f"\n{'=' * 70}\n檢索評估（{n} 題）　agent 實際拿到前 {AGENT_K} 段\n{'=' * 70}")
+    print(f"  Hit@1 {summary['Hit@1']:.0%}　Hit@3 {summary['Hit@3']:.0%}　MRR {summary['MRR']:.2f}")
+
+    if curve_ks:
+        print("\nHit@k 曲線（如果多給 agent 幾段，能找到幾題）")
+        for k in curve_ks:
+            hit = sum(in_top(r, k) for r in rows)
+            note = "  ← agent 目前用的" if k == AGENT_K else ""
+            label = f"前 {k} 段"
+            print(f"  {label:<6} {hit / n:>4.0%}（{hit}/{n}）{note}")
+
+    # 需要注意的題目分兩組：
+    #   missed：正確段落沒進前 3 名，agent 根本拿不到 → 一定會影響回答
+    #   weak  ：有進前 3 名但不是第 1 名 → 目前答得出來，但稍微變動就可能掉出前 3 名
+    missed = [r for r in rows if not in_top(r, AGENT_K)]
+    weak = [r for r in rows if in_top(r, AGENT_K) and not in_top(r, 1)]
+
+    print(f"\nagent 拿不到正確段落的題目（{len(missed)} 題）")
+    for r in missed:
+        show_question(r, with_verdict=True)
+    if not missed:
+        print("  沒有")
+
+    print(f"\n拿得到，但不是排第 1 名的題目（{len(weak)} 題，稍微變動就可能掉出前 {AGENT_K} 名）")
+    for r in weak:
+        show_question(r, with_verdict=False)
+    if not weak:
+        print("  沒有")
+
+    if verbose:
+        print("\n全部題目（--verbose）")
+        for r in rows:
+            show_question(r, with_verdict=False)
     return {"summary": summary, "rows": rows}
 
 
@@ -189,6 +304,11 @@ if __name__ == "__main__":
     parser.add_argument("--agent", action="store_true", help="agent 評估（要開 Ollama 和 mock BMC）")
     parser.add_argument("--runs", type=int, default=1, help="agent 評估每題跑幾次")
     parser.add_argument("--only", help="只跑某些題，用逗號分隔 id，例如 m01,c03")
+    # 預設 3：跟 agent 實際拿到的段數一樣。設成 20 會多算 Hit@5、10、20，並列出沒找到的題目排第幾名
+    parser.add_argument("--depth", type=int, default=AGENT_K,
+                        help="檢索評估搜尋前幾段，例如 20（預設 3）")
+    # 預設只印需要注意的題目；加了這個會印出每一題，方便交叉比對
+    parser.add_argument("--verbose", action="store_true", help="檢索評估印出每一題的結果")
     args = parser.parse_args()
     if not (args.retrieval or args.agent):
         parser.error("請指定 --retrieval 或 --agent（可以兩個都加）")
@@ -200,7 +320,7 @@ if __name__ == "__main__":
 
     results = {}
     if args.retrieval:
-        results["retrieval"] = eval_retrieval(items)
+        results["retrieval"] = eval_retrieval(items, args.depth, args.verbose)
     if args.agent:
         results["agent"] = eval_agent(items, args.runs)
         label = results["agent"]["summary"]["模型"]
