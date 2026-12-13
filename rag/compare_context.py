@@ -6,7 +6,10 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 MODEL_NAME = "BAAI/bge-m3"  # 多語言 embedding 模型：中文問題也能對應到英文段落
-CHUNKS = json.loads(Path("data/chunks.json").read_text(encoding="utf-8"))
+# 專案根目錄：用「這個檔案的位置」往上一層算出來（rag/ 的上一層）。
+# 這樣不管從哪個資料夾執行都找得到 data/；寫成 Path("data/...") 的話，只有在專案根目錄執行才找得到
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CHUNKS = json.loads((PROJECT_ROOT / "data" / "chunks.json").read_text(encoding="utf-8"))
 
 # 評估集：問題 → 正確答案所在的段落標題（可以有多個）
 QUESTIONS = [

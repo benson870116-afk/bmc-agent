@@ -14,18 +14,23 @@ ask.py：RAG 問答。搜尋手冊 → 交給 Qwen → 根據手冊內容回答�
     分數門檻無法區分。所以改成讓 Qwen 讀過內容後，判斷裡面有沒有答案。
     詳見 docs/experiments.md 的「基準測試」。
 
-這是 2-3 的獨立版本，用來單獨測試 RAG。第 3 階段會把它包成 search_manual 工具，
-接進 agent/main.py，讓 agent 自己決定什麼時候查手冊、什麼時候查 BMC。
+這是第 2 階段做的獨立版本，用來單獨測試 RAG（不經過 agent、不選工具，每題一定先查手冊）。
+第 3 階段已經把搜尋包成 search_manual 工具接進 agent/main.py。
 
-執行方式（在專案根目錄，Ollama 要開著）：
-    python rag/ask.py                         → 跑內建的測試問題
-    python rag/ask.py "溫度超過多少算危險？"     → 問你輸入的問題
+呼叫模型用的是 agent/llm.py，跟 agent 共用同一套設定，所以也能切換本機／遠端：
+    python rag/ask.py                                   → 本機 Ollama，跑內建的測試問題
+    python rag/ask.py "溫度超過多少算危險？"               → 問你輸入的問題
+    LLM_BACKEND=remote python rag/ask.py                → 改用遠端模型（設定放在 .env）
 """
 
 import re
 import sys
+from pathlib import Path
 
-import ollama
+# 讓這個檔案能匯入 agent/llm.py（呼叫模型的共用程式）
+# Path(__file__).resolve().parent.parent 是專案根目錄，底下的 agent/ 加進匯入的搜尋路徑
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
+from llm import MODEL, complete  # noqa: E402  （要放在加路徑之後）
 
 # 匯入同一個資料夾的 retrieve.py
 # 兩種執行方式的匯入路徑不同，所以兩種都試：
@@ -37,18 +42,11 @@ except ModuleNotFoundError:
     from retrieve import search
 
 # ===== 設定 =====
+# 模型名稱、temperature、num_ctx（Qwen 能讀的長度上限）都在 agent/llm.py 統一設定，
+# 這裡不另外寫，避免兩個地方設定不一致
 
-# 要跟 agent/main.py 用同一個模型
-MODEL_NAME = "qwen3.5:4b"
-
-# 交給 Qwen 幾段手冊。跟基準測試一樣用 3 段（Hit@3 = 83%）
+# 交給 Qwen 幾段手冊。跟 agent 的 search_manual 一樣用 3 段
 TOP_K = 3
-
-# Qwen 一次能讀的文字長度上限（單位是 token，約等於 0.75 個英文字或 1 個中文字）
-# Ollama 預設只有 4096，超過的部分會被「默默」截掉，不會報錯。
-# 3 段手冊最長可能有 3,600 token，加上規則和問題會超過 4096，
-# 被截掉的話 Qwen 會讀不到完整內容，所以調高到 8192
-NUM_CTX = 8192
 
 # Qwen 找不到答案時要說的固定句子。
 # 固定成同一句，程式才能判斷「這題 Qwen 說找不到」，第 4 階段評估時要用
@@ -112,24 +110,17 @@ def ask(question, k=TOP_K):
     # 參考資料放在問題前面：先讀資料、再看問題，是 RAG 常見的排法
     user_message = f"參考資料：\n\n{context}\n\n\n問題：{question}"
 
-    response = ollama.chat(
-        model=MODEL_NAME,
-        messages=[
+    # 呼叫模型（本機或遠端由 agent/llm.py 決定）。這裡不給工具（tools 是空的），
+    # 因為 ask.py 一定先查手冊，模型只需要根據參考資料回答
+    message = complete(
+        [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_message},
         ],
-        # 關閉思考模式：Qwen 3.5 預設會先「想」一大段再回答，
-        # 對查手冊這種問題幫助不大，卻會讓回答慢很多
-        think=False,
-        options={
-            # temperature 控制隨機性。0 代表每次都選最可能的字，
-            # 同一個問題每次回答都一樣，測試和評估時結果才能比較
-            "temperature": 0,
-            "num_ctx": NUM_CTX,
-        },
+        tools=[],
     )
     # 跟 main.py 一樣，移除 Qwen 偶爾還是會加的 ** 粗體符號
-    reply = re.sub(r"\*+", "", response.message.content).strip()
+    reply = re.sub(r"\*+", "", message.content).strip()
     return reply, hits
 
 
@@ -170,6 +161,7 @@ TEST_QUESTIONS = [
 
 
 if __name__ == "__main__":
+    print(f"使用模型：{MODEL}")
     if len(sys.argv) > 1:
         show(" ".join(sys.argv[1:]))
     else:

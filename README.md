@@ -24,7 +24,8 @@
 ```mermaid
 flowchart LR
     U[使用者] --> M[agent/main.py<br/>agent 迴圈]
-    M <--> Q[Qwen 3.5 4B<br/>Ollama]
+    M <--> L[agent/llm.py<br/>切換本機／遠端]
+    L <--> Q[Qwen 3.5 4B 本機 Ollama<br/>或 Qwen 35B-A3B 遠端 API]
     M --> T[agent/tools.py]
     T -->|即時狀態、重開機| B[mock_bmc/server.py<br/>模擬 Redfish API]
     T -->|search_manual| R[rag/retrieve.py]
@@ -159,6 +160,12 @@ python test_remote.py
 
 ```bash
 LLM_BACKEND=remote python agent/main.py
+```
+
+`rag/ask.py` 也可以這樣切換：
+
+```bash
+LLM_BACKEND=remote python rag/ask.py
 ```
 
 ### 評估

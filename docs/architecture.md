@@ -12,7 +12,8 @@
 | --- | --- | --- |
 | 使用者 | — | 在終端機輸入問題 |
 | 總管 | `agent/main.py` | 管理對話、把問題交給 Qwen、執行 Qwen 要用的工具、人工確認、引用檢查 |
-| 模型 | Qwen 3.5 4B（Ollama） | 決定要不要用工具、用哪個；讀工具結果後產生回答。**只會「說」要用工具，不會自己執行** |
+| 呼叫模型 | `agent/llm.py` | 把對話和工具說明交給模型、把模型的回覆轉成 main.py 用的格式；處理本機和遠端兩種 API 格式的差異 |
+| 模型 | Qwen 3.5 4B（本機 Ollama，預設）或 Qwen 35B-A3B（遠端 API） | 決定要不要用工具、用哪個；讀工具結果後產生回答。**只會「說」要用工具，不會自己執行** |
 | 手腳 | `agent/tools.py` | 工具函式，真正去呼叫 BMC 或搜尋手冊 |
 | 假 BMC | `mock_bmc/server.py` | 模擬 Redfish API（localhost:8000） |
 | 手冊搜尋 | `rag/retrieve.py` | 用 BGE-M3 把問題轉成向量，在 Chroma 找最相關的 3 段 |
@@ -25,6 +26,7 @@
 
 | # | 動作 |
 | --- | --- |
+| 0-0 | `main.py` 從 `llm.py` 匯入呼叫模型的函式。`llm.py` 被匯入時讀取環境變數 `LLM_BACKEND`，決定這次用本機還是遠端模型（遠端的網址、模型名稱、key 從 `.env` 讀） |
 | 0-1 | `main.py` 從 `tools.py` 匯入 5 樣東西：`TOOLS`（給 Qwen 看的工具說明書）、`TOOL_FUNCTIONS`（工具名稱 → 函式對照表）、`REQUIRES_CONFIRMATION`（需要人工確認的工具清單）、`describe_action`（產生確認畫面的文字）、`warm_up`（預先載入模型） |
 | 0-2 | `tools.py` 被匯入時，同時匯入 `rag/retrieve.py` 的 `search()` |
 | 0-3 | `warm_up()` 預先載入 BGE-M3 模型和 Chroma 資料庫，第一個問題就不用多等幾秒 |
@@ -92,6 +94,32 @@
 | 最後 | main.py ↔ Qwen → 使用者 | Qwen 根據結果告訴使用者已執行或已取消 |
 
 為什麼確認畫面不用 Qwen 的描述：測試時，Qwen 曾把「重開主系統」說成「重開 BMC」。確認畫面是使用者做決定的依據，所以必須用一定正確的固定文字。
+
+---
+
+## 切換本機與遠端模型
+
+圖中所有「main.py ↔ Qwen」的箭頭，實際上都經過 `agent/llm.py`。main.py 只呼叫 `llm.py` 的三個函式，不需要知道背後是哪一種模型：
+
+| 函式 | 做什麼 |
+| --- | --- |
+| `complete(messages, tools)` | 把對話和工具說明交給模型，回傳模型的回覆（回答文字 + 要呼叫的工具） |
+| `assistant_message(reply)` | 把模型的回覆轉成能放回對話紀錄的格式 |
+| `tool_message(call, text)` | 把工具結果轉成能放回對話紀錄的格式 |
+
+兩種模型的 API 格式不同，差異都在 `llm.py` 裡處理：
+
+| | 本機（預設） | 遠端（`LLM_BACKEND=remote`） |
+| --- | --- | --- |
+| 模型 | Qwen 3.5 4B | Qwen 35B-A3B |
+| API 格式 | Ollama 原生 API（`ollama.chat`） | OpenAI 相容 API（`openai` 套件） |
+| 工具參數 | 已經是 dict | JSON 字串，要轉成 dict |
+| 工具結果怎麼對應到哪次呼叫 | 用工具名稱 | 用 `tool_call_id` |
+| 讀取長度上限 | 程式設定 `num_ctx = 8192` | 由伺服器決定 |
+
+本機刻意維持 `ollama.chat`，沒有改用 Ollama 也提供的 OpenAI 相容網址：那個網址不能在程式裡設定 `num_ctx`，會回到預設的 4096，手冊段落可能被截掉。
+
+`rag/ask.py`（單獨測試 RAG）也透過 `llm.py` 呼叫模型，所以一樣能用 `LLM_BACKEND` 切換。
 
 ---
 

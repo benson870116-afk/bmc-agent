@@ -25,11 +25,16 @@ from sentence_transformers import SentenceTransformer
 
 # ===== 設定 =====
 
+# 專案根目錄：用「這個檔案的位置」往上一層算出來（rag/ 的上一層）。
+# 這樣不管從哪個資料夾執行都找得到 data/；寫成 Path("data/...") 的話，只有在專案根目錄執行才找得到
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 # 輸入：ingest.py 切好的段落
-CHUNKS_PATH = Path("data/chunks.json")
+CHUNKS_PATH = PROJECT_ROOT / "data" / "chunks.json"
 
 # 輸出：Chroma 資料庫存放的資料夾（已加進 .gitignore，裡面有手冊原文）
-DB_PATH = Path("data/chroma")
+# 要跟 rag/retrieve.py 的 DB_PATH 是同一個位置
+DB_PATH = PROJECT_ROOT / "data" / "chroma"
 
 # 資料庫裡的「表格」名稱。一個 Chroma 資料庫可以放很多 collection，
 # 以後如果加入其他手冊，可以各自一個 collection，或放在同一個用 metadata 區分
@@ -162,13 +167,13 @@ def check(collection, chunks, vectors):
 
 def main():
     chunks = load_chunks(CHUNKS_PATH)
-    print(f"讀取 {CHUNKS_PATH}：{len(chunks)} 段")
+    print(f"讀取 {CHUNKS_PATH.relative_to(PROJECT_ROOT)}：{len(chunks)} 段")
 
     texts = make_embed_inputs(chunks)
     vectors = embed(texts)
 
     collection = save_to_chroma(chunks, vectors)
-    print(f"已存入 {DB_PATH}/，collection 名稱：{COLLECTION_NAME}")
+    print(f"已存入 {DB_PATH.relative_to(PROJECT_ROOT)}/，collection 名稱：{COLLECTION_NAME}")
 
     check(collection, chunks, vectors)
 

@@ -67,7 +67,7 @@ def complete(messages: list[dict], tools: list[dict]) -> Reply:
         response = ollama.chat(
             model=MODEL,
             messages=messages,
-            tools=tools,
+            tools=tools or None,         # 沒有工具（例如 rag/ask.py）就不傳
             think=False,                 # 關閉思考模式，回答比較快
             options={
                 # 0：每次選機率最高的字，讓回答盡量穩定（GPU 計算仍可能有微小差異）
@@ -83,8 +83,10 @@ def complete(messages: list[dict], tools: list[dict]) -> Reply:
         return Reply(content=m.content or "", tool_calls=calls)
 
     # ===== 遠端：OpenAI 格式 =====
+    # 沒有工具時不能傳空的 tools，OpenAI 格式會拒絕 []，所以只在有工具時才加上
+    extra = {"tools": tools} if tools else {}
     response = _client.chat.completions.create(
-        model=MODEL, messages=messages, tools=tools, temperature=0,
+        model=MODEL, messages=messages, temperature=0, **extra,
     )
     m = response.choices[0].message
     calls = []
