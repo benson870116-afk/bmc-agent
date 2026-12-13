@@ -6,7 +6,7 @@ make_diagrams.py：產生 docs/architecture.md 用的流程圖（docs/images/*.s
 
 每張圖由三種元素組成：
     box()    方塊（角色），kind 決定顏色：user、code、model、ext、warn
-    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，model() 是 ② 模型的放大圖，core() 是 ① Agent 核心的放大圖，scenario1～3 是三個情境的執行順序圖
+    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，model() 是 ② 模型的放大圖，core() 是 ① Agent 核心的放大圖，tools() 是 ③ 工具的放大圖，scenario1～3 是三個情境的執行順序圖
     arrow()  箭頭，給一串座標點，會依序連起來
     badge()  編號圓圈，標在箭頭旁邊
 底部的步驟清單由 steps_block() 產生。改流程時，改對應的 scenario 函式即可
@@ -403,6 +403,90 @@ def model():
     return svg(W, 980, "② 模型放大：llm.py 讓同一個 agent 切換本機與遠端模型", b)
 
 
+# ---------- ③ 工具放大：說明書、對照表、需要確認的清單、4 個工具函式 ----------
+def tools():
+    """
+    把整體架構圖的「③ 工具」放大：tools.py 裡給模型看的說明書（TOOLS）、
+    程式執行用的對照表（TOOL_FUNCTIONS）、需要人工確認的清單，以及 4 個工具各自去哪裡
+    """
+    W = 1400
+    BLUE = "#5aa0e0"
+    b = ""
+    # 框外：模型只看得到說明書；main.py 負責執行
+    b += box(40, 140, 220, 100, "model", "Qwen 模型", "每圈都重新讀說明書")
+    b += box(40, 400, 220, 100, "code", "main.py", "run_tool() 執行工具")
+    b += group(320, 80, 1040, 520, "③ 工具（tools.py）", BLUE)
+
+    b += small_box(360, 130, 960, 100, "code", "TOOLS：工具說明書（給模型看）",
+                   "每個工具的名稱、什麼時候用、參數格式；例如 reset_type 只能是 4 種之一", 19)
+    b += small_box(360, 290, 460, 90, "code", "TOOL_FUNCTIONS", "工具名稱 → 真正執行的函式", 19)
+    b += (f'<rect x="860" y="290" width="460" height="90" rx="10" fill="{STYLE["warn"][0]}" '
+          f'stroke="{STYLE["warn"][1]}" stroke-width="2"/>')
+    b += note(1090, 324, "REQUIRES_CONFIRMATION", "#ffe2a8", 19, "middle")
+    b += note(1090, 354, "要人工確認的工具；確認畫面用 describe_action()", "#e8c27a", 14, "middle")
+
+    # 4 個工具函式：前 3 個去模擬伺服器（BMC），最後 1 個去 RAG
+    b += small_box(360, 460, 225, 100, "code", "get_temperature", "回傳 4 個欄位", 17)
+    b += small_box(605, 460, 225, 100, "code", "check_leak_sensors", "6 個感測器狀態", 17)
+    b += (f'<rect x="850" y="460" width="225" height="100" rx="10" fill="{STYLE["warn"][0]}" '
+          f'stroke="{STYLE["warn"][1]}" stroke-width="2"/>')
+    b += note(962, 502, "reset_system", "#ffe2a8", 17, "middle")
+    b += note(962, 530, "先確認，再檢查參數", "#e8c27a", 14, "middle")
+    b += small_box(1095, 460, 225, 100, "code", "search_manual", "3 段原文，不含分數", 17)
+
+    # 1：說明書隨對話送給模型（實際經過 main.py 和 llm.py）
+    # 模型沒有記憶，每一圈呼叫 complete() 都要重新附上；步驟 0 只是讓「程式」記住 TOOLS
+    b += arrow([(360, 180), (262, 180)]); b += note(290, 170, "說明書", anchor="middle", size=14)
+    b += badge(290, 205, "1")
+    # 2：模型說要用哪個工具、參數是什麼（模型只會「說」，不會執行）
+    b += arrow([(110, 240), (110, 398)]); b += badge(110, 320, "2")
+    b += note(92, 325, "要用的工具", anchor="end", size=14)
+    # 3：main.py 依名稱查對照表；需要確認的工具先確認
+    b += arrow([(260, 450), (295, 450), (295, 335), (358, 335)]); b += badge(295, 420, "3")
+    b += note(287, 388, "依名稱找函式", anchor="end", size=14)
+    # 4 個工具函式外面再框一個小框：對照表從這 4 個裡面挑一個執行，結果也都從這裡交回 main.py
+    b += ('<rect x="345" y="420" width="990" height="155" rx="12" fill="none" '
+          'stroke="#5a5a62" stroke-width="2" stroke-dasharray="6 5"/>')
+    b += note(362, 446, "4 個工具函式", "#c8c8d0", 14)
+    b += arrow([(590, 380), (590, 418)]); b += note(602, 404, "依名稱挑一個執行", size=14)
+    # 確認清單只管 reset_system
+    b += arrow([(1040, 380), (1040, 458)], AMBER, dashed=True)
+
+    # 工具實際去的地方（框外）
+    b += box(360, 650, 715, 90, "ext", "模擬伺服器（BMC）", "Redfish API：GET 查狀態、POST 重開機")
+    b += box(1095, 650, 225, 90, "code", "④ RAG", "retrieve.py")
+    # 4：工具去 BMC 或 RAG 查資料，查到的資料回傳給工具函式（每對箭頭：左邊去、右邊回）
+    for cx in (472, 717, 962, 1207):
+        b += arrow([(cx - 20, 560), (cx - 20, 648)])
+        b += arrow([(cx + 20, 650), (cx + 20, 562)])
+    b += badge(452, 625, "4")
+    b += badge(1187, 625, "4")
+    # 5：工具結果交回 main.py
+    b += arrow([(345, 530), (150, 530), (150, 502)]); b += badge(230, 530, "5")
+    b += note(230, 568, "工具結果", anchor="middle", size=14)
+    # 6：main.py 把結果放回對話，再交給模型判斷要不要繼續用工具
+    b += arrow([(190, 400), (190, 242)]); b += badge(190, 320, "6")
+    b += note(208, 325, "結果", size=14)
+
+    b += note(40, 790, "1～6 是 agent 迴圈的一圈：模型看到結果後再判斷，還要用工具就從 1 再來一次（說明書每圈都重新附上），資料夠了就直接回答", "#c8c8d0", 16)
+    b += note(40, 830, "設計重點", "#e8e8ee", 18)
+    b += note(40, 862, "・模型只看得到 TOOLS 說明書，看不到函式本身；說明書寫得清不清楚，直接決定模型會不會用對工具", "#c8c8d0", 15)
+    b += note(40, 890, "・模型只會「說」要用哪個工具，main.py 的 run_tool() 用 TOOL_FUNCTIONS 找到函式後才真的執行", "#c8c8d0", 15)
+    b += note(40, 918, "・會改變設備狀態的工具放進 REQUIRES_CONFIRMATION，執行前一定要人工確認；以後新增韌體更新等操作也要加進來", "#c8c8d0", 15)
+    b += note(40, 946, "・工具只回傳模型需要的資料：溫度只留 4 個欄位，search_manual 不給相似度分數，避免浪費長度或誤導模型", "#c8c8d0", 15)
+
+    items = [("code", "你寫的程式"), ("model", "模型"), ("ext", "外部服務"), ("warn", "人工確認")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="976" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, 990, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, 1020, "數字＝執行順序　橘色虛線＝只有 reset_system 需要確認", "#80808a", 14, "middle")
+    return svg(W, 1050, "③ 工具放大：模型看說明書，程式執行函式", b)
+
+
 # ---------- ④ RAG 放大：離線建資料庫、線上搜尋 ----------
 def rag():
     """
@@ -604,6 +688,6 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model), ("flow-6-core", core)]:
+for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model), ("flow-6-core", core), ("flow-7-tools", tools)]:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
