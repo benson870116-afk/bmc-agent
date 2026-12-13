@@ -1,3 +1,22 @@
+"""
+server.py：模擬伺服器（BMC）
+
+BMC（Baseboard Management Controller）是交換器上負責監控和管理的控制器，
+對外提供 Redfish API（HTTP），可以查溫度、漏水感測器，也可以下指令重開機。
+開發時手邊沒有真的 GB200 交換器，所以用 FastAPI 照官方手冊的路徑和回傳格式，
+模擬其中 3 個 API，agent 的工具就能像連真的 BMC 一樣測試（手冊頁碼見下方各 API 的註解）：
+    GET  .../Chassis/MGX_BMC_0/Sensors/BMC_TEMP                                  查溫度
+    GET  .../Chassis/MGX_BMC_0/ThermalSubsystem/LeakDetection/LeakDetectors/{id} 查漏水感測器
+    POST .../Systems/System_0/Actions/ComputerSystem.Reset                       重開主系統
+
+資料夾叫 mock_bmc：mock 是「模擬」的意思
+換成真的 BMC 時，這支程式就不用了，只要改 agent/tools.py 的網址和帳密
+
+執行方式（在專案根目錄）：
+    python -m uvicorn mock_bmc.server:app --reload --port 8000
+    MOCK_LEAK=leakage3 python -m uvicorn mock_bmc.server:app --port 8000   ← 固定讓 3 號漏水感測器異常（評估用）
+"""
+
 import os
 import random
 from datetime import datetime
@@ -89,7 +108,7 @@ def reset_system(payload: dict = Body(...), user: str = Depends(check_auth)):
     # 這是模擬伺服器，不會真的重開任何東西，只記錄下來並印在終端機
     entry = {"time": datetime.now().isoformat(timespec="seconds"), "user": user, "ResetType": reset_type}
     RESET_LOG.append(entry)
-    print(f"⚡ [mock BMC] 收到重開機請求：{entry}")
+    print(f"⚡ [模擬伺服器] 收到重開機請求：{entry}")
 
     # 簡化的回應：真正的 BMC 可能回傳不同格式，這裡只回傳是否受理
     return {"ResetType": reset_type, "Result": "Accepted"}

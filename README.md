@@ -42,7 +42,7 @@ RAG 的資料準備（只需要做一次）：
 
 ## 進度
 
-- [x] 假 BMC 伺服器（模擬 Redfish API：溫度、漏水感測器、重開機）
+- [x] 模擬伺服器（BMC）：照手冊格式模擬 Redfish API（溫度、漏水感測器、重開機），沒有真的設備也能開發測試
 - [x] Tool calling agent
 - [x] RAG（查詢 BMC 手冊）
 - [x] 整合 RAG 與 Tool、重開機人工確認
@@ -58,7 +58,7 @@ bmc-agent/
 │   ├── llm.py               呼叫模型：可切換本機 Ollama 或遠端 OpenAI 格式 API
 │   └── tools.py             工具函式、給模型看的工具說明、需要確認的工具清單
 ├── mock_bmc/
-│   └── server.py            假 BMC 伺服器（FastAPI）
+│   └── server.py            模擬伺服器（BMC），用 FastAPI 模擬 Redfish API
 ├── rag/
 │   ├── ingest.py            讀 PDF、清洗、切段，附自動檢查
 │   ├── build_index.py       段落轉向量，建立 Chroma 資料庫
@@ -115,7 +115,7 @@ python rag/build_index.py
 
 開兩個終端機，都要先 `conda activate bmc-agent`。
 
-終端機 1：啟動假 BMC 伺服器
+終端機 1：啟動模擬伺服器（BMC）
 
 ```bash
 python -m uvicorn mock_bmc.server:app --reload --port 8000
@@ -170,7 +170,7 @@ LLM_BACKEND=remote python rag/ask.py
 
 ### 評估
 
-mock BMC 要用固定的漏水狀態啟動，結果才能比較：
+模擬伺服器（BMC）要用固定的漏水狀態啟動，結果才能比較：
 
 ```bash
 MOCK_LEAK=leakage3 python -m uvicorn mock_bmc.server:app --port 8000

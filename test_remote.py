@@ -50,7 +50,7 @@ print("回答：", response.choices[0].message.content)
 
 # ===== 測試 2：tool calling =====
 # 用跟 agent/tools.py 一樣格式的工具說明，看模型會不會要求呼叫工具
-# 只是看模型「說」要用哪個工具，不會真的執行，也不需要開 mock BMC
+# 只是看模型「說」要用哪個工具，不會真的執行，也不需要開模擬伺服器（BMC）
 print("\n[測試 2] tool calling")
 tools = [{
     "type": "function",

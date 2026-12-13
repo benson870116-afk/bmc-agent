@@ -13,10 +13,10 @@ run_eval.py：用評估集（eval/eval_set.json）自動評估 RAG 檢索和 age
     python eval/run_eval.py --retrieval
     python eval/run_eval.py --retrieval --depth 20  ← 多算 Hit@5、10、20，看沒找到的題目排第幾名
     python eval/run_eval.py --retrieval --verbose   ← 印出每一題的結果（預設只印需要注意的題目）
-    python eval/run_eval.py --agent               ← 要先開 Ollama 和 mock BMC
+    python eval/run_eval.py --agent               ← 要先開 Ollama 和模擬伺服器（BMC）
     python eval/run_eval.py --agent --runs 3      ← 每題跑 3 次，看結果穩不穩定
 
-agent 評估前，mock BMC 要用固定的漏水狀態啟動，結果才能比較：
+agent 評估前，模擬伺服器（BMC）要用固定的漏水狀態啟動，結果才能比較：
     MOCK_LEAK=leakage3 uvicorn mock_bmc.server:app
 
 結果會存成 eval/results/時間_模型.json，之後比較不同版本、不同模型時使用
@@ -301,7 +301,7 @@ def save(results: dict, label: str) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="評估 RAG 檢索與 agent")
     parser.add_argument("--retrieval", action="store_true", help="檢索評估（不用 Qwen）")
-    parser.add_argument("--agent", action="store_true", help="agent 評估（要開 Ollama 和 mock BMC）")
+    parser.add_argument("--agent", action="store_true", help="agent 評估（要開 Ollama 和模擬伺服器）")
     parser.add_argument("--runs", type=int, default=1, help="agent 評估每題跑幾次")
     parser.add_argument("--only", help="只跑某些題，用逗號分隔 id，例如 m01,c03")
     # 預設 3：跟 agent 實際拿到的段數一樣。設成 20 會多算 Hit@5、10、20，並列出沒找到的題目排第幾名
