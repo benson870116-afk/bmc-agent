@@ -1,7 +1,7 @@
 # BMC Agent
 
 一個能操作 NVIDIA 交換器 BMC（Tool Calling），並能查詢 BMC 使用手冊（RAG）的 AI 維運助理。
-模型使用本地執行的 Qwen 3.5（透過 Ollama），BMC 以照官方手冊格式模擬的伺服器代替。
+模型可切換本機的 Qwen 3.5 4B（透過 Ollama）或遠端的 Qwen 35B-A3B，BMC 以照官方手冊格式模擬的伺服器代替。
 
 ## 功能
 
@@ -21,24 +21,19 @@
 
 ## 架構
 
-```mermaid
-flowchart LR
-    U[使用者] --> M[agent/main.py<br/>agent 迴圈]
-    M <--> L[agent/llm.py<br/>切換本機／遠端]
-    L <--> Q[Qwen 3.5 4B 本機 Ollama<br/>或 Qwen 35B-A3B 遠端 API]
-    M --> T[agent/tools.py]
-    T -->|即時狀態、重開機| B[mock_bmc/server.py<br/>模擬 Redfish API]
-    T -->|search_manual| R[rag/retrieve.py]
-    R --> C[(Chroma<br/>向量資料庫)]
-```
+agent 由五個組成部分構成：
 
-每個情境的完整執行順序（查即時狀態、查手冊、重開機確認）見 [docs/architecture.md](docs/architecture.md)。
+![整體架構](docs/images/arch-0-overview.svg)
 
-RAG 的資料準備（只需要做一次）：
+| 組成部分 | 負責什麼 |
+| --- | --- |
+| ① Agent 核心（`agent/main.py`） | agent 迴圈、12 條規則、人工確認與引用檢查 |
+| ② 模型（`agent/llm.py`） | 統一介面，可切換本機 Qwen 3.5 4B 或遠端 Qwen 35B-A3B |
+| ③ 工具（`agent/tools.py`） | 給模型看的工具說明書，以及查溫度、查漏水、重開機、查手冊 4 個工具 |
+| ④ RAG（`rag/`） | 離線把手冊清洗、切段、轉向量存進 Chroma；線上找出最相關的 3 段 |
+| ⑤ 評估（`eval/`） | 32 題評估集，自動計算檢索與 agent 的指標 |
 
-```
-手冊 PDF → rag/ingest.py（清洗、切成 61 段）→ rag/build_index.py（BGE-M3 轉向量、存進 Chroma）
-```
+更多圖（執行流程、三個情境的執行順序、各組成部分的放大圖）見 [docs/architecture.md](docs/architecture.md)。
 
 ## 進度
 
@@ -67,10 +62,12 @@ bmc-agent/
 │   └── compare_context.py   實驗用：比較段落加不加上下文的檢索效果
 ├── eval/
 │   ├── eval_set.json        評估集（32 題：問題、該用的工具、正確頁碼、答案關鍵字）
-│   └── run_eval.py          自動評估：檢索（Hit@1/3、MRR）與 agent（工具、答案）
+│   └── run_eval.py          自動評估：檢索（Hit@1/3、MRR、Hit@k 曲線）與 agent（工具、答案）
 ├── docs/
+│   ├── architecture.md      架構與流程：整體架構、執行流程、三個情境、各組成部分放大
 │   ├── experiments.md       實驗與測試紀錄
-│   └── architecture.md      三種情境的執行流程圖
+│   ├── make_diagrams.py     產生 images/ 裡的所有圖
+│   └── images/              圖檔：arch-（架構）、flow-（流程）、scenario-（情境）
 ├── data/                    手冊與產生的資料（不上傳 GitHub）
 ├── test_ollama.py           測試能否呼叫 Ollama
 └── test_remote.py           測試遠端模型 API 能否連線、是否支援 tool calling

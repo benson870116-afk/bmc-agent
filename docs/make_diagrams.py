@@ -573,7 +573,7 @@ def scenario1():
         ("5", "tools.py → BMC", "GET .../Sensors/BMC_TEMP"),
         ("6", "BMC → tools.py", "完整 Redfish JSON"),
         ("7", "tools.py → main.py", "只挑 4 個欄位"),
-        ("8", "main.py → Qwen", "對話 + 工具結果"),
+        ("8", "main.py → Qwen", "對話 + 工具結果（說明書、規則再附一次）"),
         ("9", "Qwen → main.py", "最終回答（不再用工具）"),
         ("10", "main.py → 使用者", "顯示回答"),
     ]
@@ -625,7 +625,7 @@ def scenario2():
         ("9", "retrieve.py → tools.py", "3 段結果"),
         ("10", "tools.py → main.py", "頁碼、標題、原文（無分數）"),
         ("11", "main.py 內部", "記下頁碼（p.58…）", AMBER),
-        ("12", "main.py → Qwen", "對話 + 3 段手冊"),
+        ("12", "main.py → Qwen", "對話 + 3 段手冊（說明書、規則再附一次）"),
         ("13", "Qwen → main.py", "「…108°C (p.58)」"),
         ("14", "main.py 內部", "引用檢查", AMBER),
         ("15", "main.py → 使用者", "顯示回答"),
@@ -679,7 +679,7 @@ def scenario3():
         ("10", "tools.py → BMC", "POST .../ComputerSystem.Reset", AMBER),
         ("11", "BMC → tools.py", "Accepted", AMBER),
         ("12", "tools.py → main.py", "executed: true"),
-        ("13", "main.py → Qwen", "對話 + 結果（或「使用者取消」）"),
+        ("13", "main.py → Qwen", "對話 + 結果或「使用者取消」（再附說明書）"),
         ("14", "Qwen → main.py", "「已執行」或「已取消」"),
         ("15", "main.py → 使用者", "顯示回答"),
     ]
@@ -688,6 +688,16 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model), ("flow-6-core", core), ("flow-7-tools", tools)]:
+# 檔名分三類，一看就知道是哪一種圖：
+#   arch-     架構：有哪些組成部分、各部分裡面有什麼（編號 1～4 對應整體架構圖的 ①～④）
+#   flow-     流程：平常一個問題怎麼跑
+#   scenario- 情境：三個具體例子的執行順序
+DIAGRAMS = [
+    ("arch-0-overview", overview), ("arch-1-core", core), ("arch-2-model", model),
+    ("arch-3-tools", tools), ("arch-4-rag", rag),
+    ("flow-runtime", runtime),
+    ("scenario-1-realtime", scenario1), ("scenario-2-manual", scenario2), ("scenario-3-reset", scenario3),
+]
+for name, fn in DIAGRAMS:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
