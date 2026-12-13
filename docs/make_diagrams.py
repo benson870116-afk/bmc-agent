@@ -6,7 +6,7 @@ make_diagrams.py：產生 docs/architecture.md 用的流程圖（docs/images/*.s
 
 每張圖由三種元素組成：
     box()    方塊（角色），kind 決定顏色：user、code、model、ext、warn
-    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，model() 是 ② 模型的放大圖，scenario1～3 是三個情境的執行順序圖
+    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，model() 是 ② 模型的放大圖，core() 是 ① Agent 核心的放大圖，scenario1～3 是三個情境的執行順序圖
     arrow()  箭頭，給一串座標點，會依序連起來
     badge()  編號圓圈，標在箭頭旁邊
 底部的步驟清單由 steps_block() 產生。改流程時，改對應的 scenario 函式即可
@@ -301,6 +301,61 @@ def runtime():
     return svg(W, end + 80, "執行流程：一個問題從輸入到回答", b)
 
 
+# ---------- ① Agent 核心放大：agent 迴圈與安全機制 ----------
+def core():
+    """
+    把整體架構圖的「① Agent 核心」放大：一個問題進來後，chat() 的迴圈怎麼跑、
+    什麼時候結束、安全機制在哪一步。② 模型和 ③ 工具寫在方塊的副標題裡，不另外畫
+    """
+    W = 1400
+    GREEN = "#3fa37a"
+    b = ""
+    b += box(40, 110, 180, 90, "user", "使用者", "輸入一個問題")
+    b += group(260, 70, 880, 540, "① Agent 核心：chat() 處理一個問題", GREEN)
+
+    # 左欄：建立對話紀錄 → 問模型 → 判斷 → 整理並檢查回答
+    b += box(320, 120, 380, 80, "code", "建立對話紀錄", "messages = [規則, 問題]")
+    b += box(320, 240, 380, 80, "code", "問模型", "complete()：交給 ② 模型")
+    b += box(320, 360, 380, 80, "user", "模型要用工具嗎？", "回覆裡有沒有 tool_calls")
+    b += box(320, 480, 380, 80, "warn", "整理並檢查回答", "移除 **、check_citations()")
+    # 右欄：指令、結果放回對話紀錄、人工確認、執行工具
+    b += box(760, 120, 340, 80, "code", "指令 SYSTEM_PROMPT", "12 條規則")
+    b += box(760, 240, 340, 80, "code", "結果放回對話紀錄", "messages 加一筆；查手冊記頁碼")
+    b += box(760, 360, 340, 80, "warn", "人工確認 confirm()", "只限 reset_system；取消也算結果")
+    b += box(760, 480, 340, 80, "code", "執行工具 run_tool()", "呼叫 ③ 工具，出錯包成 error")
+
+    # 主線
+    b += arrow([(220, 150), (318, 150)]); b += note(240, 140, "問題", anchor="middle", size=14)
+    b += arrow([(760, 160), (702, 160)])
+    b += arrow([(510, 200), (510, 238)])
+    b += arrow([(510, 320), (510, 358)])
+    # 不用工具 → 結束；要用工具 → 確認、執行、放回對話、再問一次
+    b += arrow([(510, 440), (510, 478)]); b += note(522, 465, "不用：資料夠了", size=14)
+    b += arrow([(700, 400), (758, 400)]); b += note(729, 390, "要用", anchor="middle", size=14)
+    b += arrow([(930, 440), (930, 478)])
+    b += arrow([(1100, 520), (1120, 520), (1120, 280), (1102, 280)])
+    b += arrow([(760, 280), (702, 280)]); b += note(731, 270, "再問", anchor="middle", size=14)
+    # 回答交回使用者
+    b += arrow([(320, 520), (130, 520), (130, 202)]); b += note(140, 360, "回答", size=14)
+
+    b += note(40, 660, "重點", "#e8e8ee", 18)
+    b += note(40, 692, "・每一圈：模型讀完目前累積的對話紀錄，回覆「要用工具」或「直接回答」；程式只看有沒有 tool_calls，資料夠不夠由模型判斷", "#c8c8d0", 15)
+    b += note(40, 720, "・對話紀錄像筆記本：同一個問題裡每圈都會多記一筆；但每個新問題都重新建立，所以不記得上一個問題", "#c8c8d0", 15)
+    b += note(40, 748, "・最多 5 圈（max_steps）：模型判斷錯誤、一直要求工具時強制停止", "#c8c8d0", 15)
+    b += note(40, 776, "・橘色是安全機制：prompt 只是建議，人工確認和引用檢查由程式強制執行", "#c8c8d0", 15)
+
+    items = [("code", "你寫的程式"), ("warn", "人工確認／檢查"), ("user", "使用者／判斷")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="806" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, 820, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, 850, "箭頭＝執行方向；右邊的「再問」形成迴圈", "#80808a", 14, "middle")
+    return svg(W, 880, "① Agent 核心放大：一個問題怎麼在迴圈裡處理", b)
+
+
 # ---------- ② 模型放大：llm.py 統一介面，切換本機與遠端 ----------
 def model():
     """
@@ -549,6 +604,6 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model)]:
+for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag), ("flow-5-model", model), ("flow-6-core", core)]:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
