@@ -1,6 +1,6 @@
 # 運作流程
 
-這份文件說明 BMC Agent 的程式之間怎麼互相呼叫。先看整體架構圖了解有哪些組成部分，再看執行流程圖了解平常怎麼運作，最後看三個情境的具體例子。情境圖的數字代表執行順序，顏色代表角色：綠色是自己寫的程式、紫色是模型、灰色是外部服務或資料、橘色是人工確認或檢查。圖下方的表格補充每一步「為什麼」這樣做。
+這份文件說明 BMC Agent 的程式之間怎麼互相呼叫。先看整體架構圖了解有哪些組成部分，再看執行流程圖了解平常怎麼運作，接著看三個情境的具體例子，最後放大 RAG 的細節。情境圖的數字代表執行順序，顏色代表角色：綠色是自己寫的程式、紫色是模型、灰色是外部服務或資料、橘色是人工確認或檢查。圖下方的表格補充每一步「為什麼」這樣做。
 
 圖片由 `docs/make_diagrams.py` 產生。流程改變時，修改那支程式後執行 `python docs/make_diagrams.py` 重新產生。
 
@@ -153,19 +153,17 @@ agent 由五個組成部分構成，每個虛線框是一個部分，框裡是�
 
 ---
 
-## 資料準備：只在第一次、或手冊更新時執行
+## ④ RAG 放大：離線建資料庫、線上搜尋
 
-情境 2 用到的 Chroma 資料庫，是事先用這兩支程式建好的：
+把整體架構圖的「④ RAG」放大來看。上面是離線階段（只在第一次、或手冊更新時跑），下面是線上階段（模型呼叫 `search_manual` 時），兩邊靠 Chroma 接起來。
 
-```mermaid
-flowchart LR
-    P[data/manual.pdf<br/>101 頁] -->|rag/ingest.py<br/>清洗、切段| J[data/chunks.json<br/>61 段]
-    J -->|rag/build_index.py<br/>BGE-M3 轉向量| C[(data/chroma/<br/>向量資料庫)]
-```
+![RAG 放大](images/flow-4-rag.svg)
+
+離線階段的兩支程式：
 
 | 程式 | 做什麼 | 產生什麼 |
 | --- | --- | --- |
-| `rag/ingest.py` | 讀 PDF → 清掉頁尾、隱形字元 → 依指令標題切成 61 段 → 每段存完整原文 `text` 和截短 JSON 的 `embed_text` → 自動檢查 | `data/chunks.json` |
+| `rag/ingest.py` | 讀 PDF → 清掉頁尾、隱形字元 → 用每個字的座標重建表格 → 依指令標題切成 61 段 → 每段存完整原文 `text` 和截短 JSON 的 `embed_text` → 自動檢查 | `data/chunks.json` |
 | `rag/build_index.py` | 把每段的「上下文 + `embed_text`」轉成向量 → 連同完整原文、頁碼存進 Chroma → 自動檢查 | `data/chroma/` |
 
 這兩個檔案都含有 NVIDIA 手冊原文，已加入 `.gitignore`，不會上傳到 GitHub。

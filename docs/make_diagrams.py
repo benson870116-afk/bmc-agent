@@ -6,7 +6,7 @@ make_diagrams.py：產生 docs/architecture.md 用的流程圖（docs/images/*.s
 
 每張圖由三種元素組成：
     box()    方塊（角色），kind 決定顏色：user、code、model、ext、warn
-    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，scenario1～3 是三個情境的執行順序圖
+    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，rag() 是 ④ RAG 的放大圖，scenario1～3 是三個情境的執行順序圖
     arrow()  箭頭，給一串座標點，會依序連起來
     badge()  編號圓圈，標在箭頭旁邊
 底部的步驟清單由 steps_block() 產生。改流程時，改對應的 scenario 函式即可
@@ -301,6 +301,61 @@ def runtime():
     return svg(W, end + 80, "執行流程：一個問題從輸入到回答", b)
 
 
+# ---------- ④ RAG 放大：離線建資料庫、線上搜尋 ----------
+def rag():
+    """
+    把整體架構圖的「④ RAG」放大：上面是離線階段（只跑一次），下面是線上階段（每次問問題），
+    兩邊靠中間的 Chroma 接起來。箭頭是資料流動的方向
+    """
+    W = 1400
+    RED = "#f07070"
+    b = ""
+
+    # 離線：手冊 PDF → ingest.py → chunks.json → build_index.py → Chroma
+    b += group(40, 80, 1320, 210, "離線：把手冊變成資料庫（只在第一次、或手冊更新時跑）", RED)
+    b += box(70, 140, 230, 100, "ext", "手冊 PDF", "101 頁，不上傳")
+    b += box(360, 140, 280, 100, "code", "ingest.py", "清洗、修表格、切成 61 段")
+    b += box(700, 140, 250, 100, "ext", "chunks.json", "text、embed_text、頁碼")
+    b += box(1010, 140, 320, 100, "code", "build_index.py", "BGE-M3 轉成 1024 維向量")
+    b += arrow([(300, 190), (358, 190)])
+    b += arrow([(640, 190), (698, 190)])
+    b += arrow([(950, 190), (1008, 190)])
+
+    # 中間：Chroma 向量資料庫（離線寫入、線上查詢）
+    b += box(560, 335, 300, 90, "ext", "Chroma 向量資料庫", "61 個向量 + 原文 + 頁碼")
+    b += arrow([(1170, 240), (1170, 380), (862, 380)]); b += note(1180, 320, "寫入", size=14)
+
+    # 線上：search_manual → retrieve.py ↔ Chroma → 3 段結果 → 模型
+    b += group(40, 470, 1320, 220, "線上：每次問問題（模型呼叫 search_manual 工具時）", RED)
+    b += box(70, 540, 260, 100, "code", "tools.py", "search_manual(問題)")
+    b += box(390, 540, 280, 100, "code", "retrieve.py", "同一個 BGE-M3 轉向量")
+    b += box(730, 540, 280, 100, "ext", "3 段結果", "頁碼、標題、完整原文")
+    b += box(1070, 540, 260, 100, "model", "Qwen 模型", "讀 3 段後回答，標頁碼")
+    b += arrow([(330, 590), (388, 590)])
+    b += arrow([(600, 540), (600, 427)]); b += note(590, 452, "問題向量", anchor="end", size=14)
+    b += arrow([(650, 425), (650, 538)]); b += note(660, 452, "最接近的 3 段", size=14)
+    b += arrow([(670, 590), (728, 590)])
+    b += arrow([(1010, 590), (1068, 590)])
+
+    # 設計重點
+    b += note(40, 740, "設計重點", "#e8e8ee", 18)
+    b += note(40, 772, "・建資料庫（build_index.py）和搜尋（retrieve.py）必須用同一個 BGE-M3，不同模型的向量無法互相比較；BGE-M3 支援多語言，中文問題也能找到英文手冊", "#c8c8d0", 15)
+    b += note(40, 800, "・搜尋用截短 JSON 的 embed_text（讓向量聚焦在說明文字），交給模型的是完整的 text", "#c8c8d0", 15)
+    b += note(40, 828, "・每次取 3 段（k = 3），不回傳相似度分數：測試證明分數無法判斷手冊有沒有答案", "#c8c8d0", 15)
+    b += note(40, 856, "・模型回答的頁碼，會跟這 3 段的頁碼比對（引用檢查，在 main.py）", "#c8c8d0", 15)
+
+    items = [("code", "你寫的程式"), ("model", "模型"), ("ext", "資料／資料庫")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="886" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, 900, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, 930, "箭頭＝資料流動方向", "#80808a", 14, "middle")
+    return svg(W, 960, "④ RAG 放大：把手冊變成 agent 查得到的知識", b)
+
+
 # ---------- 情境 1：查即時狀態 ----------
 def scenario1():
     W = 1200
@@ -447,6 +502,6 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3)]:
+for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3), ("flow-4-rag", rag)]:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
