@@ -101,7 +101,7 @@ def svg(width, height, title, body):
 def scenario1():
     W = 1200
     b = ""
-    b += box(720, 90, 300, 84, "model", "Qwen 模型", "Ollama（本機）")
+    b += box(720, 90, 300, 84, "model", "Qwen 模型", "經 llm.py：本機 4B 或遠端 35B")
     b += box(40, 300, 180, 90, "user", "使用者", "終端機輸入")
     b += box(330, 300, 250, 90, "code", "main.py", "總管：對話與執行")
     b += box(720, 300, 300, 90, "code", "tools.py", "手腳：工具函式")
@@ -141,7 +141,7 @@ def scenario1():
 def scenario2():
     W = 1300
     b = ""
-    b += box(720, 90, 300, 84, "model", "Qwen 模型", "Ollama（本機）")
+    b += box(720, 90, 300, 84, "model", "Qwen 模型", "經 llm.py：本機 4B 或遠端 35B")
     b += box(40, 300, 180, 90, "user", "使用者", "終端機輸入")
     b += box(330, 300, 250, 90, "code", "main.py", "總管：對話與執行")
     b += box(720, 300, 300, 90, "code", "tools.py", "search_manual()")
@@ -194,7 +194,7 @@ def scenario2():
 def scenario3():
     W = 1200
     b = ""
-    b += box(720, 90, 300, 84, "model", "Qwen 模型", "Ollama（本機）")
+    b += box(720, 90, 300, 84, "model", "Qwen 模型", "經 llm.py：本機 4B 或遠端 35B")
     b += box(40, 300, 180, 90, "user", "使用者", "終端機輸入")
     b += box(330, 300, 250, 90, "code", "main.py", "總管：對話與執行")
     b += box(720, 300, 300, 90, "code", "tools.py", "reset_system()")

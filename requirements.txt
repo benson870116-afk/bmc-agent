@@ -1,5 +1,5 @@
 # ===== LLM =====
-# 用 Python 呼叫本機 Ollama 上的 Qwen 模型（agent/llm.py、rag/ask.py）
+# 用 Python 呼叫本機 Ollama 上的 Qwen 模型（agent/llm.py）
 ollama
 # 呼叫遠端 OpenAI 相容格式的 API（agent/llm.py，LLM_BACKEND=remote 時使用；test_remote.py）
 openai
@@ -7,7 +7,7 @@ openai
 python-dotenv
 
 # ===== 模擬 BMC 伺服器（mock_bmc/server.py）=====
-# 網頁 API 框架：定義仿照 Redfish 的 API 路徑，例如 /redfish/v1/Chassis/.../Thermal
+# 網頁 API 框架：定義仿照 Redfish 的 API 路徑，例如 /redfish/v1/Chassis/MGX_BMC_0/Sensors/BMC_TEMP（查溫度）
 fastapi
 # 執行 FastAPI 的伺服器程式：uvicorn mock_bmc.server:app 就是靠它把 API 跑起來
 uvicorn

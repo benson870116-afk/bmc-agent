@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pymupdf
 
-PDF_PATH = Path("data/manual.pdf")
-OUT_PATH = Path("data/chunks.json")
+# 專案根目錄：用「這個檔案的位置」往上一層算出來（rag/ 的上一層）。
+# 這樣不管從哪個資料夾執行都找得到 data/；寫成 Path("data/...") 的話，只有在專案根目錄執行才找得到
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PDF_PATH = PROJECT_ROOT / "data" / "manual.pdf"
+OUT_PATH = PROJECT_ROOT / "data" / "chunks.json"
 FOOTER = re.compile(r"NVIDIA Switch BMC User Manual v88\.0002\.0931\s*\d*")
 
 
@@ -430,7 +433,7 @@ if __name__ == "__main__":
     chunks = build_chunks(pages)
     OUT_PATH.write_text(json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"共 {len(pages)} 頁，切成 {len(chunks)} 段，已存到 {OUT_PATH}")
+    print(f"共 {len(pages)} 頁，切成 {len(chunks)} 段，已存到 {OUT_PATH.relative_to(PROJECT_ROOT)}")
     print("\n各段標題：")
     for c in chunks:
         print(f"  p.{c['page']:>3}  {c['title']}")
