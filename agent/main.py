@@ -6,7 +6,7 @@ main.py：BMC 維運助理的主程式（agent 迴圈）
         → 要用：執行工具，把結果放回對話，再問 Qwen 一次（最多 5 輪，chat() 的 max_steps 參數）
         → 不用：Qwen 的回答就是最終答案
 
-執行方式（在專案根目錄，mock BMC 要開著）：
+執行方式（在專案根目錄，模擬伺服器（BMC）要開著）：
     python agent/main.py                       → 本機 Ollama（要開著 Ollama）
     LLM_BACKEND=remote python agent/main.py    → 遠端 API（網址、模型、key 放在 .env）
 呼叫模型的細節（兩種格式的差異）都在 llm.py

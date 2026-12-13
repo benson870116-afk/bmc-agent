@@ -1,6 +1,6 @@
 # 運作流程
 
-這份文件說明 BMC Agent 的程式之間怎麼互相呼叫。每張圖的數字代表執行順序，顏色代表角色：綠色是自己寫的程式、紫色是模型、灰色是外部服務或資料、橘色是人工確認或檢查。圖下方的表格補充每一步「為什麼」這樣做。
+這份文件說明 BMC Agent 的程式之間怎麼互相呼叫。先看整體架構圖了解有哪些組成部分，再看執行流程圖了解平常怎麼運作，最後看三個情境的具體例子。情境圖的數字代表執行順序，顏色代表角色：綠色是自己寫的程式、紫色是模型、灰色是外部服務或資料、橘色是人工確認或檢查。圖下方的表格補充每一步「為什麼」這樣做。
 
 圖片由 `docs/make_diagrams.py` 產生。流程改變時，修改那支程式後執行 `python docs/make_diagrams.py` 重新產生。
 
@@ -15,8 +15,38 @@
 | 呼叫模型 | `agent/llm.py` | 把對話和工具說明交給模型、把模型的回覆轉成 main.py 用的格式；處理本機和遠端兩種 API 格式的差異 |
 | 模型 | Qwen 3.5 4B（本機 Ollama，預設）或 Qwen 35B-A3B（遠端 API） | 決定要不要用工具、用哪個；讀工具結果後產生回答。**只會「說」要用工具，不會自己執行** |
 | 手腳 | `agent/tools.py` | 工具函式，真正去呼叫 BMC 或搜尋手冊 |
-| 假 BMC | `mock_bmc/server.py` | 模擬 Redfish API（localhost:8000） |
+| 模擬伺服器（BMC） | `mock_bmc/server.py` | 模擬 Redfish API（localhost:8000） |
 | 手冊搜尋 | `rag/retrieve.py` | 用 BGE-M3 把問題轉成向量，在 Chroma 找最相關的 3 段 |
+
+---
+
+## 整體架構
+
+agent 由五個組成部分構成，每個虛線框是一個部分，框裡是它包含的細項。箭頭是「呼叫方向」，結果沿原路回傳；這張圖不標執行順序，執行順序見後面三個情境。
+
+![整體架構](images/flow-0-overview.svg)
+
+| 組成部分 | 包含什麼 | 作用 |
+| --- | --- | --- |
+| ① Agent 核心 | `main.py` 的 agent 迴圈、`SYSTEM_PROMPT`、`confirm()`、`check_citations()` | 總管：管理對話紀錄、把問題交給模型、執行模型要的工具，並在程式裡強制安全檢查 |
+| ② 模型 | `llm.py`、Qwen 4B（本機）、Qwen 35B（遠端） | 大腦：決定要不要用工具、用哪個，讀完工具結果後回答。`llm.py` 讓 Agent 核心不用管接的是哪一個 |
+| ③ 工具 | `tools.py` 的 `TOOLS` 說明書和 4 個工具函式 | 手腳：說明書給模型看；函式由 Agent 核心呼叫，真的去查 BMC 或查手冊 |
+| ④ RAG | `retrieve.py`、Chroma；離線的 `ingest.py`、`build_index.py` | 知識：把手冊變成可以搜尋的資料庫，用 `search_manual` 工具接進 agent |
+| ⑤ 評估 | `run_eval.py`、`eval_set.json` | 直接呼叫 `main.chat()` 和 `retrieve.search()` 打分數，不經過終端機 |
+
+模擬伺服器（BMC）是外部服務，不屬於 agent 本身；換成真的 BMC 時，只要改 `tools.py` 的網址和帳密。
+
+---
+
+## 執行流程
+
+平常問一個問題時，實際會跑到的部分（不含評估和資料準備）。數字是執行順序，橘色虛線的步驟 0 只在啟動時跑 1 次。
+
+![執行流程](images/flow-0-runtime.svg)
+
+第 2～8 步是 agent 迴圈：模型還要用工具，就執行工具、把結果放回對話、再問一次模型，直到模型直接回答（最多 5 輪）。閒聊這種不用工具的問題，只會跑 1～5 和 9。
+
+後面三個情境，就是這張圖在不同問題下的具體走法：第 7 步去模擬伺服器（情境 1、3），或去 RAG（情境 2）；情境 3 在第 6 步前多了人工確認。
 
 ---
 
@@ -43,8 +73,8 @@
 | 2 | main.py → Qwen | 問題 + `TOOLS` 說明書 + 系統規則 |
 | 3 | Qwen → main.py | **工具呼叫請求**：「請呼叫 `get_temperature`」。Qwen 不會自己執行，只是回報想用哪個工具 |
 | 4 | main.py → tools.py | 依照 `TOOL_FUNCTIONS` 找到函式並執行 |
-| 5 | tools.py → 假 BMC | HTTP GET，帶帳號密碼（root / 0penBmc） |
-| 6 | 假 BMC → tools.py | 完整的 Redfish JSON |
+| 5 | tools.py → 模擬伺服器 | HTTP GET，帶帳號密碼（root / 0penBmc） |
+| 6 | 模擬伺服器 → tools.py | 完整的 Redfish JSON |
 | 7 | tools.py → main.py | 只留 4 個欄位：溫度、健康狀態、警戒門檻、危險門檻。整包 JSON 給 Qwen 會浪費長度，也容易讓它分心 |
 | 8 | main.py → Qwen | 原本的對話 + 工具結果（`role: tool`） |
 | 9 | Qwen → main.py | 最終回答。沒有工具呼叫，代表 Qwen 認為資訊夠了 |

@@ -6,6 +6,7 @@ make_diagrams.py：產生 docs/architecture.md 用的流程圖（docs/images/*.s
 
 每張圖由三種元素組成：
     box()    方塊（角色），kind 決定顏色：user、code、model、ext、warn
+    overview() 是整體架構圖（五個組成部分，不標順序），runtime() 是平常運行的執行流程，scenario1～3 是三個情境的執行順序圖
     arrow()  箭頭，給一串座標點，會依序連起來
     badge()  編號圓圈，標在箭頭旁邊
 底部的步驟清單由 steps_block() 產生。改流程時，改對應的 scenario 函式即可
@@ -97,6 +98,209 @@ def svg(width, height, title, body):
             f'{defs}<rect width="{width}" height="{height}" rx="16" fill="{BG}"/>{head}{body}</svg>')
 
 
+# ---------- 整體架構：agent 的組成部分（component）與它們之間的關係 ----------
+def group(x, y, w, h, title, color):
+    """組成部分的外框：虛線框 + 左上角標題，框裡面放這個部分包含的細項"""
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="18" fill="{color}" fill-opacity="0.06" '
+            f'stroke="{color}" stroke-width="2.5" stroke-dasharray="10 6"/>'
+            + note(x + 22, y + 34, title, color, 20))
+
+
+def small_box(x, y, w, h, kind, title, sub="", size=17):
+    """比 box() 小一號的方塊，用在組成部分裡面的細項（函式名稱比較長，21 號字放不下）"""
+    fill, stroke, t1, t2 = STYLE[kind]
+    s = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+    cy = y + h / 2 - (8 if sub else -6)
+    s += f'<text x="{x + w/2}" y="{cy}" text-anchor="middle" fill="{t1}" font-size="{size}" font-weight="700">{title}</text>'
+    if sub:
+        s += f'<text x="{x + w/2}" y="{cy + 24}" text-anchor="middle" fill="{t2}" font-size="14">{sub}</text>'
+    return s
+
+
+def overview():
+    """
+    一張圖看出 agent 由哪幾個組成部分構成，每個部分裡面又有哪些細項
+    跟三張情境圖不同：這張不標執行順序，箭頭代表「呼叫方向」，結果沿原路回傳
+    """
+    W = 1400
+    GREEN, PURPLE, BLUE, RED, GRAY = "#3fa37a", "#8a80e8", "#5aa0e0", "#f07070", "#a8a8b0"
+    b = ""
+
+    # 使用者（在所有組成部分之外）
+    b += box(40, 120, 160, 90, "user", "使用者", "終端機")
+
+    # ① Agent 核心：總管 + 規則 + 安全機制（都在 main.py）
+    b += group(240, 70, 520, 320, "① Agent 核心（main.py）", GREEN)
+    b += small_box(270, 120, 460, 90, "code", "agent 迴圈", "組對話紀錄、執行工具、最多 5 輪", 19)
+    b += small_box(270, 240, 210, 120, "code", "指令", "SYSTEM_PROMPT")
+    b += (f'<rect x="520" y="240" width="210" height="120" rx="10" fill="{STYLE["warn"][0]}" '
+          f'stroke="{STYLE["warn"][1]}" stroke-width="2"/>')
+    b += note(625, 272, "安全機制", "#ffe2a8", 17, "middle")
+    b += note(625, 304, "confirm()", "#e8c27a", 15, "middle")
+    b += note(625, 326, "人工確認", "#e8c27a", 14, "middle")
+    b += note(625, 348, "check_citations() 引用檢查", "#e8c27a", 13, "middle")
+
+    # ② 模型：llm.py 統一介面 + 兩種模型
+    b += group(840, 70, 520, 320, "② 模型（大腦）", PURPLE)
+    b += small_box(870, 120, 460, 90, "code", "llm.py", "統一介面：轉換本機與遠端的 API 格式", 19)
+    b += small_box(870, 250, 220, 110, "model", "Qwen 4B", "本機 Ollama", 19)
+    b += small_box(1110, 250, 220, 110, "model", "Qwen 35B", "遠端 API（.env）", 19)
+    b += arrow([(980, 210), (980, 248)])
+    b += arrow([(1220, 210), (1220, 248)])
+
+    # ③ 工具：給模型看的說明書 + 4 個工具函式
+    b += group(240, 450, 520, 330, "③ 工具（tools.py）", BLUE)
+    b += small_box(270, 500, 460, 70, "code", "TOOLS 工具說明書", "給模型看：名稱、用途、參數")
+    b += small_box(270, 590, 220, 70, "code", "get_temperature", "→ BMC", 16)
+    b += small_box(510, 590, 220, 70, "code", "check_leak_sensors", "→ BMC", 16)
+    b += small_box(270, 680, 220, 70, "code", "reset_system", "→ BMC，要人工確認", 16)
+    b += small_box(510, 680, 220, 70, "code", "search_manual", "→ RAG", 16)
+
+    # ④ RAG：線上搜尋 + 離線資料準備
+    b += group(840, 450, 520, 560, "④ RAG（查手冊）", RED)
+    b += small_box(870, 500, 460, 80, "code", "retrieve.py：搜尋", "BGE-M3 把問題轉向量，找最接近的 3 段", 19)
+    b += small_box(870, 610, 460, 80, "ext", "Chroma 向量資料庫", "61 段手冊的向量和原文", 19)
+    b += arrow([(1100, 580), (1100, 608)])
+    b += '<rect x="870" y="730" width="460" height="250" rx="12" fill="none" stroke="#5a5a62" stroke-width="2" stroke-dasharray="6 5"/>'
+    b += note(890, 760, "資料準備（離線，只跑一次）", "#c8c8d0", 16)
+    b += small_box(890, 780, 200, 80, "ext", "手冊 PDF", "有版權，不上傳")
+    b += small_box(1110, 780, 200, 80, "code", "ingest.py", "切段、修表格")
+    b += small_box(1110, 885, 200, 80, "ext", "chunks.json", "61 段")
+    b += small_box(890, 885, 200, 80, "code", "build_index.py", "轉向量、存入")
+    # 順序：PDF → ingest.py → chunks.json → build_index.py → Chroma（排成 ㄇ 字形）
+    b += arrow([(1090, 820), (1108, 820)])
+    b += arrow([(1210, 860), (1210, 883)])
+    b += arrow([(1110, 925), (1092, 925)])
+    # build_index 寫入 Chroma：從框的左邊繞上去，避免穿過其他方塊
+    b += arrow([(890, 925), (855, 925), (855, 650), (868, 650)])
+
+    # ⑤ 評估：評估集 + 自動評估程式
+    b += group(240, 840, 520, 170, "⑤ 評估（eval/）", GRAY)
+    b += small_box(270, 890, 220, 90, "code", "run_eval.py", "檢索評估、agent 評估")
+    b += small_box(510, 890, 220, 90, "ext", "eval_set.json", "32 題")
+
+    # 模擬伺服器（BMC）：在所有組成部分之外的外部服務
+    b += box(40, 590, 160, 160, "ext", "模擬伺服器", "BMC，Redfish API")
+
+    # ---- 組成部分之間的關係 ----
+    # 使用者 ↔ Agent 核心
+    b += arrow([(200, 150), (268, 150)]); b += note(220, 140, "問題", anchor="middle", size=14)
+    b += arrow([(270, 180), (202, 180)]); b += note(220, 202, "回答", anchor="middle", size=14)
+    # Agent 核心 ↔ 模型
+    # 框和框之間只有 80px，標籤寫短一點；完整內容見情境圖
+    b += arrow([(730, 150), (868, 150)]); b += note(800, 140, "對話", anchor="middle", size=14)
+    b += arrow([(870, 180), (732, 180)]); b += note(800, 202, "回覆", anchor="middle", size=14)
+    # Agent 核心 → 工具（在指令和安全機制中間往下）
+    b += arrow([(490, 210), (490, 448)])
+    b += arrow([(510, 450), (510, 212)])
+    b += note(522, 425, "執行工具 ↓　結果 ↑", size=14)
+    # 工具 → 模擬伺服器（BMC）
+    b += arrow([(240, 670), (202, 670)])
+    # search_manual → RAG 的 retrieve.py
+    b += arrow([(730, 715), (800, 715), (800, 540), (868, 540)])
+    # 評估 → Agent 核心 / RAG（虛線：只在評估時用到）
+    b += arrow([(460, 890), (460, 812), (215, 812), (215, 420), (300, 420), (300, 392)], dashed=True)
+    b += note(150, 805, "chat()", size=14)
+    b += arrow([(510, 935), (492, 935)])
+    # run_eval 的檢索評估直接呼叫 retrieve.search()：從 run_eval 下方繞出去，避免看起來像 eval_set 在呼叫
+    b += arrow([(380, 980), (380, 1030), (815, 1030), (815, 560), (868, 560)], dashed=True)
+    b += note(600, 1052, "search()（檢索評估）", anchor="middle", size=14)
+
+    # 底部說明：步驟 0（啟動時）和圖例
+    b += note(40, 1090, "啟動時（步驟 0）：main.py 匯入 llm.py 和 tools.py，tools.py 匯入 retrieve.py，warm_up() 先載入 BGE-M3 和 Chroma", "#c8c8d0", 16)
+    b += note(40, 1120, "使用前要先開模擬伺服器（BMC）；本機模型要先開 Ollama，遠端模型則由 .env 設定", "#9a9aa2", 15)
+    items = [("code", "你寫的程式"), ("model", "模型"), ("ext", "外部服務／資料"), ("warn", "人工確認／檢查")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="1151" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, 1165, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, 1195, "虛線框＝組成部分　箭頭＝呼叫方向（結果沿原路回傳）　虛線箭頭＝評估時才用到", "#80808a", 14, "middle")
+    return svg(W, 1225, "整體架構：AI agent 的五個組成部分", b)
+
+
+# ---------- 執行流程：平常問一個問題時會跑到的部分 ----------
+def runtime():
+    """
+    平常運行的版本：只畫問答時會用到的組成部分（不畫評估和資料準備），標出通用的執行順序
+    步驟 0 用橘色虛線，表示只在啟動時跑 1 次
+    """
+    W = 1400
+    GREEN, PURPLE, BLUE, RED = "#3fa37a", "#8a80e8", "#5aa0e0", "#f07070"
+    b = ""
+    # 組成部分（跟整體架構圖同樣的顏色和編號）
+    b += group(250, 230, 380, 250, "① Agent 核心", GREEN)
+    b += group(700, 60, 660, 150, "② 模型", PURPLE)
+    b += group(700, 270, 330, 180, "③ 工具", BLUE)
+    b += group(700, 510, 660, 170, "④ RAG", RED)
+
+    b += box(40, 300, 160, 90, "user", "使用者", "終端機")
+    b += box(280, 280, 320, 90, "code", "main.py", "agent 迴圈")
+    b += (f'<rect x="280" y="390" width="320" height="70" rx="10" fill="{STYLE["warn"][0]}" '
+          f'stroke="{STYLE["warn"][1]}" stroke-width="2"/>')
+    b += note(440, 418, "安全機制", "#ffe2a8", 16, "middle")
+    b += note(440, 444, "執行前人工確認、回答前引用檢查", "#e8c27a", 14, "middle")
+    b += box(730, 100, 260, 90, "code", "llm.py", "統一介面")
+    b += box(1070, 100, 260, 90, "model", "Qwen 模型", "本機 4B 或遠端 35B")
+    b += box(730, 320, 270, 100, "code", "tools.py", "4 個工具函式")
+    b += box(1100, 310, 260, 110, "ext", "模擬伺服器（BMC）", "localhost:8000")
+    b += box(730, 560, 280, 100, "code", "retrieve.py", "BGE-M3 問題轉向量")
+    b += box(1070, 560, 260, 100, "ext", "Chroma", "61 段手冊向量")
+
+    # 1 / 9：使用者 ↔ main.py
+    b += arrow([(200, 330), (278, 330)]); b += badge(240, 312, "1")
+    b += arrow([(280, 360), (202, 360)]); b += badge(240, 380, "9")
+    # 2 / 5：main.py ↔ llm.py
+    b += arrow([(520, 280), (520, 130), (728, 130)]); b += badge(640, 112, "2")
+    b += arrow([(730, 170), (560, 170), (560, 278)]); b += badge(640, 188, "5")
+    # 3 / 4：llm.py ↔ Qwen
+    b += arrow([(990, 130), (1068, 130)]); b += badge(1030, 112, "3")
+    b += arrow([(1070, 160), (992, 160)]); b += badge(1030, 178, "4")
+    # 6 / 8：main.py ↔ tools.py
+    b += arrow([(600, 330), (728, 330)]); b += badge(665, 312, "6")
+    b += arrow([(730, 390), (602, 390)]); b += badge(665, 408, "8")
+    # 7：tools.py → 模擬伺服器 或 RAG（看模型要哪個工具）
+    b += arrow([(1000, 360), (1098, 360)]); b += badge(1050, 342, "7")
+    b += note(1065, 395, "查設備", anchor="middle", size=14)
+    b += arrow([(865, 420), (865, 558)]); b += badge(865, 485, "7")
+    b += note(890, 491, "查手冊", size=14)
+    b += arrow([(1010, 610), (1068, 610)])
+
+    # 0：啟動時 main.py 透過 warm_up() 先載入 BGE-M3 和 Chroma（橘色虛線，只跑 1 次）
+    # 從 main.py 左側拉出來，避免看起來像是安全機制在載入
+    b += arrow([(280, 350), (264, 350), (264, 610), (728, 610)], AMBER, dashed=True)
+    b += badge(264, 535, "0", AMBER)
+    b += note(290, 600, "warm_up()：啟動時先載入，只跑 1 次", "#e8c27a", 14)
+
+    b += note(40, 720, "2～8 是迴圈：模型還要用工具就再跑一次，直到模型直接回答（最多 5 輪）；閒聊這種不用工具的問題，只跑 1～5 和 9", "#c8c8d0", 16)
+    steps = [
+        ("0", "main.py（啟動時）", "匯入模組，載入 BGE-M3、Chroma", AMBER),
+        ("1", "使用者 → main.py", "輸入問題"),
+        ("2", "main.py → llm.py", "對話紀錄 + 工具說明書"),
+        ("3", "llm.py → Qwen", "轉成 Ollama 或 OpenAI 格式"),
+        ("4", "Qwen → llm.py", "回答，或要求用工具"),
+        ("5", "llm.py → main.py", "轉回統一格式"),
+        ("6", "main.py → tools.py", "要用工具才執行（重開機先確認）"),
+        ("7", "tools.py → BMC／RAG", "查設備狀態，或搜尋手冊"),
+        ("8", "tools.py → main.py", "結果放回對話，回到第 2 步"),
+        ("9", "main.py → 使用者", "不再用工具：引用檢查後顯示"),
+    ]
+    s, end = steps_block(750, "每一步做什麼", steps, W)
+    b += s
+    items = [("code", "你寫的程式"), ("model", "模型"), ("ext", "外部服務／資料"), ("warn", "人工確認／檢查")]
+    total = sum(26 + 15 * len(l) + 40 for _, l in items) - 40
+    x = W / 2 - total / 2
+    for kind, label in items:
+        fill, stroke, *_ = STYLE[kind]
+        b += f'<rect x="{x}" y="{end + 6}" width="18" height="18" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="2"/>'
+        b += note(x + 26, end + 20, label, "#b0b0b8", 15)
+        x += 26 + 15 * len(label) + 40
+    b += note(W / 2, end + 50, "數字＝執行順序　橘色虛線＝只在啟動時跑 1 次", "#80808a", 14, "middle")
+    return svg(W, end + 80, "執行流程：一個問題從輸入到回答", b)
+
+
 # ---------- 情境 1：查即時狀態 ----------
 def scenario1():
     W = 1200
@@ -105,7 +309,7 @@ def scenario1():
     b += box(40, 300, 180, 90, "user", "使用者", "終端機輸入")
     b += box(330, 300, 250, 90, "code", "main.py", "總管：對話與執行")
     b += box(720, 300, 300, 90, "code", "tools.py", "手腳：工具函式")
-    b += box(720, 510, 300, 90, "ext", "假 BMC 伺服器", "localhost:8000")
+    b += box(720, 510, 300, 90, "ext", "模擬伺服器（BMC）", "localhost:8000")
     # 使用者 ↔ main
     b += arrow([(220, 330), (328, 330)]); b += badge(274, 312, "1")
     b += arrow([(330, 362), (222, 362)]); b += badge(274, 380, "10")
@@ -198,7 +402,7 @@ def scenario3():
     b += box(40, 300, 180, 90, "user", "使用者", "終端機輸入")
     b += box(330, 300, 250, 90, "code", "main.py", "總管：對話與執行")
     b += box(720, 300, 300, 90, "code", "tools.py", "reset_system()")
-    b += box(720, 530, 300, 90, "ext", "假 BMC 伺服器", "localhost:8000")
+    b += box(720, 530, 300, 90, "ext", "模擬伺服器（BMC）", "localhost:8000")
     # 確認畫面
     b += box(40, 470, 540, 150, "warn", "", "")
     b += note(60, 503, "確認畫面（describe_action 產生的固定文字）", "#ffe2a8", 17)
@@ -243,6 +447,6 @@ def scenario3():
     return svg(W, end + 70, "情境 3：執行操作——「幫我把主系統重開」", b)
 
 
-for name, fn in [("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3)]:
+for name, fn in [("flow-0-overview", overview), ("flow-0-runtime", runtime), ("flow-1-realtime", scenario1), ("flow-2-manual", scenario2), ("flow-3-reset", scenario3)]:
     (OUT / f"{name}.svg").write_text(fn(), encoding="utf-8")
     print("wrote", name)
