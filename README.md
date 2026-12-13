@@ -180,6 +180,12 @@ MOCK_LEAK=leakage3 python -m uvicorn mock_bmc.server:app --port 8000
 python eval/run_eval.py --retrieval
 ```
 
+多抓前 20 段，看 Hit@5、10、20，以及沒找到的題目正確段落排第幾名（加 `--verbose` 會列出每一題）：
+
+```bash
+python eval/run_eval.py --retrieval --depth 20
+```
+
 ```bash
 python eval/run_eval.py --agent
 ```
@@ -202,7 +208,7 @@ python rag/ask.py
 
 詳細紀錄見 [docs/experiments.md](docs/experiments.md)。評估集 32 題（`eval/eval_set.json`），用 `eval/run_eval.py` 自動評估。
 
-**檢索**（25 題有正確頁碼）：Hit@1 88%、Hit@3 92%、MRR 0.89（修正搜尋用文字的截短方式前為 80%、84%、0.82）
+**檢索**（25 題有正確頁碼）：Hit@1 88%、Hit@3 92%、MRR 0.89（修正搜尋用文字的截短方式前為 80%、84%、0.82）。擴大到前 10 段時 Hit@10 為 100%，代表剩下的錯誤是排序問題，不是找不到，所以下一步是 reranker
 
 **agent**（32 題，每題 1 次）：
 
@@ -219,7 +225,7 @@ python rag/ask.py
 - 引用檢查實際抓到 4B 沒查手冊卻編出 API 和頁碼的情況
 - 人工確認實際擋下一次模型把「重開 BMC」誤用成重開主系統
 
-限制：每題只跑 1 次、答案用關鍵字判斷；遠端模型會把問題和手冊內容送到外部伺服器。
+限制：每題只跑 1 次、答案用關鍵字判斷；評估集在開發中被反覆用來調整，作用接近驗證集，分數可能偏樂觀；遠端模型會把問題和手冊內容送到外部伺服器。
 
 ## 參考資料
 
